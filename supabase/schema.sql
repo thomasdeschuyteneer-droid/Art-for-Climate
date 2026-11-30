@@ -379,7 +379,15 @@ VALUES
   ('lot-54', 54, 'PIER 56', 'Sien Winters', 'Leuven / België', '2026', 'Schilderkunst', 'olieverf op canvas', '70 x 50 x 2 cm', 'Antichambre Deel 1', 'Antichambre 1 · Positie 54', 'Geschonken voor Leuven 2030 — Art for Climate in M Leuven.', 'De opbrengst gaat naar het Leuvens Klimaatfonds om sociale organisaties te helpen hun gebouwen te isoleren en te verduurzamen.', 'Ooit waren de pieren de toegangspoort tot de stad en het hart van het sociale en culturele leven in New York. Het schilderij toont een vervallen pier, gezien vanaf de vernieuwde en levendige pier ernaast, voor mij symbool van hoe verleden en toekomst kunnen worden verweven tot een sterk geheel.', '/catalog-images/lot-54.png', '', 500, 900, 500, 0, NULL, 0, 'live')
 ON CONFLICT (id) DO NOTHING;
 
--- 11. Supabase Realtime inschakelen voor live synchronisatie
+-- 11. Expliciete toegangsrechten (beschermd door RLS)
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT ON public.auction_state, public.artworks TO anon, authenticated;
+GRANT SELECT ON public.admin_users TO authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.auction_state, public.artworks TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.bids, public.bidders, public.organizer_settings TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_auction_admin(), public.place_floor_bid(TEXT, TEXT, INTEGER), public.reset_auction_live() TO authenticated;
+
+-- 12. Supabase Realtime inschakelen voor live synchronisatie
 DO $$
 BEGIN
   IF NOT EXISTS (

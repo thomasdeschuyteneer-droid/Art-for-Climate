@@ -6,6 +6,7 @@ interface MobileTabBarProps {
   onNavigate: (next: AppRoute) => void;
   isAdmin: boolean;
   favoritesCount: number;
+  isLiveActive: boolean;
 }
 
 export function MobileTabBar({
@@ -13,6 +14,7 @@ export function MobileTabBar({
   onNavigate,
   isAdmin,
   favoritesCount,
+  isLiveActive,
 }: MobileTabBarProps) {
   const publicTabs: Array<{
     label: string;
@@ -47,6 +49,7 @@ export function MobileTabBar({
           const isActive =
             route.view === view || (view === 'gallery' && route.view === 'artwork');
           const showFavCount = view === 'favorites' && favoritesCount > 0;
+          const showLiveDot = view === 'live' && isLiveActive;
           return (
             <button
               key={view}
@@ -69,6 +72,12 @@ export function MobileTabBar({
                 {showFavCount && (
                   <span className="absolute -top-1.5 -right-2.5 px-1 min-w-[14px] h-[14px] rounded-full bg-[#923636] text-white font-mono text-[9px] font-bold leading-[14px] text-center tabular-nums">
                     {favoritesCount}
+                  </span>
+                )}
+                {showLiveDot && (
+                  <span className="absolute -top-0.5 -right-1.5 flex h-2 w-2" aria-hidden="true">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
                   </span>
                 )}
               </div>

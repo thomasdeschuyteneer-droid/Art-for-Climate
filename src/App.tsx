@@ -56,8 +56,9 @@ function routeToPath(route: AppRoute): string {
 }
 
 function AuctionShell() {
-  const { isAdmin, logoutAdmin, favoriteIds, artworks } = useAuction();
+  const { isAdmin, logoutAdmin, favoriteIds, artworks, auctionState } = useAuction();
   const activeFavoritesCount = artworks.filter((a) => favoriteIds.includes(a.id)).length;
+  const isLiveActive = Boolean(auctionState?.isLiveSessionActive && !auctionState?.auctionClosed);
   const [route, setRoute] = useState<AppRoute>(() => parseRouteFromLocation());
   const [adminLoginOpen, setAdminLoginOpen] = useState(false);
 
@@ -94,6 +95,7 @@ function AuctionShell() {
         isAdmin={isAdmin}
         onLogoutAdmin={handleLogoutAdmin}
         favoritesCount={activeFavoritesCount}
+        isLiveActive={isLiveActive}
       />
 
       <main className="flex-1">
@@ -225,6 +227,7 @@ function AuctionShell() {
         onNavigate={navigate}
         isAdmin={isAdmin}
         favoritesCount={activeFavoritesCount}
+        isLiveActive={isLiveActive}
       />
       <AdminLoginModal
         open={adminLoginOpen}

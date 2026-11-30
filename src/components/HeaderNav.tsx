@@ -16,6 +16,7 @@ interface HeaderNavProps {
   isAdmin: boolean;
   onLogoutAdmin: () => void;
   favoritesCount: number;
+  isLiveActive: boolean;
 }
 
 export function HeaderNav({
@@ -24,6 +25,7 @@ export function HeaderNav({
   isAdmin,
   onLogoutAdmin,
   favoritesCount,
+  isLiveActive,
 }: HeaderNavProps) {
   const publicNavItems: Array<{ label: string; view: AppRoute['view']; href: string; target: AppRoute }> = [
     { label: 'Startpagina', view: 'home', href: '/', target: { view: 'home' } },
@@ -90,6 +92,12 @@ export function HeaderNav({
                     className={`w-3.5 h-3.5 ${favoritesCount > 0 ? 'fill-[#923636] text-[#923636]' : ''}`}
                     aria-hidden="true"
                   />
+                )}
+                {item.view === 'live' && isLiveActive && (
+                  <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+                  </span>
                 )}
                 <span>{item.label}</span>
                 {item.view === 'favorites' && favoritesCount > 0 && (

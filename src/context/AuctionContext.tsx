@@ -722,15 +722,39 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           throw new Error('Ongeldig e-mailadres of wachtwoord.');
         }
 
+        await supabase.realtime.setAuth(data.session.access_token);
+
         const { data: adminRow, error: adminErr } = await supabase
           .from('admin_users')
           .select('email')
           .maybeSingle();
 
-        if (adminErr || !adminRow?.email) {
+        if (adminErr) {
           await supabase.auth.signOut();
           setMemoryToken(null);
-          throw new Error('Dit e-mailadres heeft geen beheerdersrechten voor Leuven 2030.');
+          const msg = adminErr.message || '';
+          if (
+            adminErr.code === 'PGRST205' ||
+            adminErr.code === '42P01' ||
+            /does not exist|schema cache/i.test(msg)
+          ) {
+            throw new Error(
+              'De Supabase-tabellen staan nog niet in de database. Voer eerst het bestand supabase/schema.sql uit in de Supabase SQL Editor.'
+            );
+          }
+          throw new Error(
+            `Beheerderscontrole in Supabase mislukt (${msg}). Controleer of supabase/schema.sql volledig is uitgevoerd.`
+          );
+        }
+
+        if (!adminRow?.email) {
+          const signedEmail = (data.user?.email || cleanUser).trim();
+          const safeSqlEmail = signedEmail.replace(/'/g, "''");
+          await supabase.auth.signOut();
+          setMemoryToken(null);
+          throw new Error(
+            `Het e-mailadres "${signedEmail}" staat nog niet in de beheerderstabel (admin_users) in Supabase. Voer in de Supabase SQL Editor uit: INSERT INTO public.admin_users (email) VALUES ('${safeSqlEmail}') ON CONFLICT DO NOTHING;`
+          );
         }
 
         backendAvailableRef.current = true;

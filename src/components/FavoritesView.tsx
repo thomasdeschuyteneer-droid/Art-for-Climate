@@ -1,16 +1,13 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Heart, MapPin, QrCode, Trash2, X } from 'lucide-react';
+import { ArrowRight, Heart, MapPin, Trash2 } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
-import type { Artwork } from '../types/auction';
 import {
   M_LEUVEN_ROOMS,
   formatEuro,
   formatLotNumber,
-  getStatusLabel,
 } from '../utils/format';
 import { ArtworkImageFrame } from './ArtworkImageFrame';
 import { FavoriteButton } from './FavoriteButton';
-import { QrCodeCard } from './QrCodeCard';
 import type { AppRoute } from './HeaderNav';
 
 interface FavoritesViewProps {
@@ -24,7 +21,6 @@ export function FavoritesView({ onNavigate }: FavoritesViewProps) {
     clearFavorites,
   } = useAuction();
   const [roomFilter, setRoomFilter] = useState<string>('Alle zalen');
-  const [qrArtwork, setQrArtwork] = useState<Artwork | null>(null);
 
   const favoriteArtworks = useMemo(() => {
     const idSet = new Set(favoriteIds);
@@ -37,19 +33,16 @@ export function FavoritesView({ onNavigate }: FavoritesViewProps) {
   }, [favoriteArtworks, roomFilter]);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-14 pb-24 md:pb-16 space-y-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-12 pb-24 md:pb-16 space-y-8">
       <section className="space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-[#E5E5E5]">
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
-              Jouw selectie in M Leuven · Art for Climate
+              M Leuven · Art for Climate
             </p>
             <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#19706D] mt-1">
               Mijn favorieten ({favoriteArtworks.length})
             </h1>
-            <p className="text-sm text-[#5D6C7B] mt-2 max-w-2xl">
-              Bewaar kunstwerken via het hartje in de catalogus of na het scannen van een QR-code in M Leuven, zodat je ze tijdens de live zaalveiling vlot terugvindt.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -99,7 +92,7 @@ export function FavoritesView({ onNavigate }: FavoritesViewProps) {
               className="min-h-[38px] px-3.5 py-1.5 rounded-[10px] bg-[#F0F3E1] text-[#1E5941] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#DEE9EC] transition-colors cursor-pointer"
             >
               <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Bekijk zalen op grondplan</span>
+              <span>Grondplan</span>
             </button>
           </div>
         )}
@@ -110,17 +103,17 @@ export function FavoritesView({ onNavigate }: FavoritesViewProps) {
               <Heart className="w-6 h-6" aria-hidden="true" />
             </div>
             <h2 className="font-display text-2xl font-bold text-[#363E49]">
-              Je hebt nog geen favorieten opgeslagen
+              Nog geen favorieten
             </h2>
             <p className="text-sm text-[#5D6C7B] mt-2 leading-relaxed">
-              Tik op het hartje bij een kunstwerk in het overzicht of meteen nadat je een QR-code bij een werk in M Leuven hebt gescand om je persoonlijke favorietenlijst samen te stellen.
+              Tik op het hartje bij een kunstwerk om je persoonlijke selectie te bewaren.
             </p>
             <button
               type="button"
               onClick={() => onNavigate({ view: 'gallery' })}
               className="mt-6 min-h-[44px] px-6 py-2.5 rounded-[12px] bg-[#3C7F90] hover:bg-[#19706D] text-white text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer"
             >
-              <span>Ontdek de collectie</span>
+              <span>Bekijk collectie</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
@@ -138,7 +131,7 @@ export function FavoritesView({ onNavigate }: FavoritesViewProps) {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
             {visibleFavorites.map((artwork) => (
               <article
                 key={artwork.id}
@@ -157,7 +150,7 @@ export function FavoritesView({ onNavigate }: FavoritesViewProps) {
                   />
                 </button>
 
-                <div className="p-6 flex-1 flex flex-col justify-between">
+                <div className="p-5 flex-1 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2 text-[#5D6C7B] font-mono tabular-nums min-w-0">
@@ -167,23 +160,13 @@ export function FavoritesView({ onNavigate }: FavoritesViewProps) {
                         <span aria-hidden="true">·</span>
                         <span className="truncate">{artwork.galleryRoom}</span>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <FavoriteButton artworkId={artwork.id} lotNumber={artwork.lotNumber} />
-                        <button
-                          type="button"
-                          onClick={() => setQrArtwork(artwork)}
-                          aria-label={`Toon QR-code voor Lot ${artwork.lotNumber}`}
-                          className="min-h-[36px] min-w-[36px] rounded-[10px] inline-flex items-center justify-center text-[#5D6C7B] hover:text-[#19706D] hover:bg-[#F7F7F7] cursor-pointer shrink-0"
-                        >
-                          <QrCode className="w-4 h-4" />
-                        </button>
-                      </div>
+                      <FavoriteButton artworkId={artwork.id} lotNumber={artwork.lotNumber} />
                     </div>
 
                     <button
                       type="button"
                       onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
-                      className="mt-2 block text-left cursor-pointer group"
+                      className="mt-1.5 block text-left cursor-pointer group"
                     >
                       <h2 className="font-display text-xl font-bold text-[#363E49] group-hover:text-[#19706D] transition-colors leading-snug">
                         {artwork.title || artwork.artist}
@@ -194,38 +177,24 @@ export function FavoritesView({ onNavigate }: FavoritesViewProps) {
                         {artwork.artist}
                       </p>
                     )}
-                    <p className="text-xs text-[#5D6C7B] mt-1 line-clamp-1">
-                      {artwork.medium} · {artwork.dimensions}
-                    </p>
                   </div>
 
-                  <div className="mt-6 pt-4 border-t border-[#E5E5E5]">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <div>
-                        <p className="text-[11px] uppercase tracking-wider text-[#5D6C7B]">
-                          Startprijs
-                        </p>
-                        <p className="font-mono text-xl font-bold text-[#363E49] tabular-nums mt-0.5">
-                          {formatEuro(artwork.startingBid)}
-                        </p>
-                      </div>
-
-                      <div className="text-right">
-                        <p className="text-[11px] uppercase tracking-wider text-[#5D6C7B]">
-                          Status
-                        </p>
-                        <p className="text-xs font-semibold text-[#19706D] mt-1">
-                          {getStatusLabel(artwork.status)}
-                        </p>
-                      </div>
+                  <div className="mt-5 pt-4 border-t border-[#E5E5E5] flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wider text-[#5D6C7B]">
+                        Startprijs
+                      </p>
+                      <p className="font-mono text-lg font-bold text-[#19706D] tabular-nums">
+                        {formatEuro(artwork.startingBid)}
+                      </p>
                     </div>
 
                     <button
                       type="button"
                       onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
-                      className="mt-4 w-full min-h-[44px] px-4 py-2.5 rounded-[12px] text-xs font-bold tracking-wide bg-[#3C7F90] hover:bg-[#19706D] text-white transition-colors cursor-pointer"
+                      className="min-h-[40px] px-4 py-2 rounded-[12px] text-xs font-bold tracking-wide bg-[#3C7F90] hover:bg-[#19706D] text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      Bekijk kunstwerk
+                      Bekijk
                     </button>
                   </div>
                 </div>
@@ -234,32 +203,6 @@ export function FavoritesView({ onNavigate }: FavoritesViewProps) {
           </div>
         )}
       </section>
-
-      {qrArtwork && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#363E49]/40 backdrop-blur-xs p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="QR-code van het kunstwerk"
-        >
-          <div className="w-full max-w-md bg-white border border-[#E5E5E5] rounded-2xl p-5 shadow-xl">
-            <div className="flex items-center justify-between pb-3 mb-3 border-b border-[#E5E5E5]">
-              <span className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
-                QR-code voor M Leuven
-              </span>
-              <button
-                type="button"
-                onClick={() => setQrArtwork(null)}
-                aria-label="Sluit QR-venster"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center text-[#5D6C7B] hover:text-[#363E49] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <QrCodeCard artwork={qrArtwork} />
-          </div>
-        </div>
-      )}
     </div>
   );
 }
