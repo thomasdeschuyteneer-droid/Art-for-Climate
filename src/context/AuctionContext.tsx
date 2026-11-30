@@ -1711,7 +1711,49 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
     if (isSupabaseConfigured && supabase) {
       const { error: resetErr } = await supabase.rpc('reset_auction_live');
       if (resetErr) {
-        throw new Error(resetErr.message || 'Veiling herstellen mislukt.');
+        const nowIso = new Date().toISOString();
+        const { error: delBidsErr } = await supabase.from('bids').delete().neq('id', '');
+        if (delBidsErr) {
+          throw new Error(delBidsErr.message || 'Biedingen wissen mislukt.');
+        }
+
+        const { error: delBiddersErr } = await supabase
+          .from('bidders')
+          .delete()
+          .neq('bidder_number', '');
+        if (delBiddersErr) {
+          throw new Error(delBiddersErr.message || 'Bieders wissen mislukt.');
+        }
+
+        const { error: updArtErr } = await supabase
+          .from('artworks')
+          .update({
+            current_bid: 0,
+            highest_bidder_number: null,
+            bid_count: 0,
+            status: 'live',
+            updated_at: nowIso,
+          })
+          .neq('id', '');
+        if (updArtErr) {
+          throw new Error(updArtErr.message || 'Kunstwerken herstellen mislukt.');
+        }
+
+        const { error: updStateErr } = await supabase
+          .from('auction_state')
+          .update({
+            active_lot_id: snapshot.artworks[0]?.id ?? 'lot-10',
+            hammer_stage: 'open',
+            is_live_session_active: true,
+            auction_closed: false,
+            lot_timer_ends_at: null,
+            lot_timer_remaining_seconds: snapshot.auctionState?.lotDurationSeconds ?? 180,
+            updated_at: nowIso,
+          })
+          .eq('id', 'main');
+        if (updStateErr) {
+          throw new Error(updStateErr.message || 'Veilingstatus herstellen mislukt.');
+        }
       }
       setBillingProfiles([]);
       await refreshState();
@@ -1734,7 +1776,13 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
     if (!res.ok) throw new Error(data.error || 'Veiling herstellen mislukt.');
     setSnapshot(data as AuctionSnapshot);
     setBillingProfiles([]);
-  }, [adminFetch, persistLocalFallback, refreshState]);
+  }, [
+    adminFetch,
+    persistLocalFallback,
+    refreshState,
+    snapshot.artworks,
+    snapshot.auctionState?.lotDurationSeconds,
+  ]);
 
   const isAdmin = Boolean(authToken && authStatus.authenticated);
 

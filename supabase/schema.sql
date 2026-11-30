@@ -300,8 +300,8 @@ BEGIN
     RAISE EXCEPTION 'Beheerderstoegang vereist.';
   END IF;
 
-  DELETE FROM public.bids WHERE true;
-  DELETE FROM public.bidders WHERE true;
+  DELETE FROM public.bids WHERE id IS NOT NULL;
+  DELETE FROM public.bidders WHERE bidder_number IS NOT NULL;
 
   UPDATE public.artworks
   SET
@@ -310,7 +310,7 @@ BEGIN
     bid_count = 0,
     status = 'live',
     updated_at = now()
-  WHERE true;
+  WHERE id IS NOT NULL;
 
   UPDATE public.auction_state
   SET
