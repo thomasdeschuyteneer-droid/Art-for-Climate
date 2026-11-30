@@ -86,7 +86,7 @@ interface AuctionContextValue {
   updateOrganizerSettings: (
     payload: Partial<InvoiceOrganizerSettings>
   ) => Promise<InvoiceOrganizerSettings>;
-  resetAuction: () => Promise<void>;
+  resetAuction: (code: string) => Promise<void>;
   refreshState: () => Promise<void>;
   favoriteIds: string[];
   isFavorite: (artworkId: string) => boolean;
@@ -1702,7 +1702,12 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
     [adminFetch, organizerSettings, persistLocalFallback, snapshot]
   );
 
-  const resetAuction = useCallback(async () => {
+  const resetAuction = useCallback(async (code: string) => {
+    const cleanCode = code.trim();
+    if (cleanCode !== '3000') {
+      throw new Error('Ongeldige code. Vul 3000 in om de catalogus te herstellen.');
+    }
+
     if (isSupabaseConfigured && supabase) {
       const { error: resetErr } = await supabase.rpc('reset_auction_live');
       if (resetErr) {
@@ -1720,10 +1725,14 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
       persistLocalFallback(clean, []);
       return;
     }
-    const res = await adminFetch('/api/auction/reset', { method: 'POST' });
-    if (!res.ok) throw new Error('Veiling herstellen mislukt.');
-    const data = (await res.json()) as AuctionSnapshot;
-    setSnapshot(data);
+    const res = await adminFetch('/api/auction/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: cleanCode }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Veiling herstellen mislukt.');
+    setSnapshot(data as AuctionSnapshot);
     setBillingProfiles([]);
   }, [adminFetch, persistLocalFallback, refreshState]);
 

@@ -12,6 +12,7 @@ import {
 } from '../utils/format';
 import { ArtworkImageFrame } from './ArtworkImageFrame';
 import { CountdownClock } from './CountdownClock';
+import { ResetCatalogModal } from './ResetCatalogModal';
 
 export function AuctioneerDashboard() {
   const {
@@ -42,6 +43,7 @@ export function AuctioneerDashboard() {
     text: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
 
   useEffect(() => {
     if (auctionState?.announcement !== undefined) {
@@ -233,18 +235,30 @@ export function AuctioneerDashboard() {
               </div>
             </div>
 
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleCloseAuction()}
-              className={`min-h-[46px] px-6 py-2.5 rounded-[12px] text-xs font-bold tracking-wide transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                auctionState?.auctionClosed
-                  ? 'bg-[#1E5941] text-white hover:bg-[#19706D]'
-                  : 'bg-[#923636] text-white hover:opacity-90'
-              }`}
-            >
-              {auctionState?.auctionClosed ? 'Veiling heropenen' : 'Veiling sluiten'}
-            </button>
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setResetModalOpen(true)}
+                className="min-h-[46px] px-4 py-2.5 rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] hover:border-[#923636] hover:text-[#923636] text-xs font-bold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Catalogus herstellen</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleCloseAuction()}
+                className={`min-h-[46px] px-6 py-2.5 rounded-[12px] text-xs font-bold tracking-wide transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  auctionState?.auctionClosed
+                    ? 'bg-[#1E5941] text-white hover:bg-[#19706D]'
+                    : 'bg-[#923636] text-white hover:opacity-90'
+                }`}
+              >
+                {auctionState?.auctionClosed ? 'Veiling heropenen' : 'Veiling sluiten'}
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -639,6 +653,17 @@ export function AuctioneerDashboard() {
           </div>
         </div>
       </div>
+
+      <ResetCatalogModal
+        open={resetModalOpen}
+        onClose={() => setResetModalOpen(false)}
+        onSuccess={() =>
+          setFeedback({
+            type: 'success',
+            text: 'Catalogus hersteld: alle biedingen zijn gewist en alle werken staan opnieuw op de startprijs.',
+          })
+        }
+      />
     </div>
   );
 }

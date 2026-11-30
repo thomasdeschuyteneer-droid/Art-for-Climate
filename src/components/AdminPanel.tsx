@@ -34,6 +34,7 @@ import {
 import { QrCodeCard } from './QrCodeCard';
 import { ArtworkImageFrame } from './ArtworkImageFrame';
 import { InvoiceModal } from './InvoiceModal';
+import { ResetCatalogModal } from './ResetCatalogModal';
 
 type AdminTab = 'overview' | 'inventory' | 'billing' | 'import' | 'qrcodes' | 'ledger';
 
@@ -84,7 +85,6 @@ export function AdminPanel() {
     updateBillingProfile,
     updateOrganizerSettings,
     updateAuctionState,
-    resetAuction,
   } = useAuction();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
@@ -99,6 +99,7 @@ export function AdminPanel() {
   const [replaceOnImport, setReplaceOnImport] = useState(true);
   const [pdfPreviewText, setPdfPreviewText] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
   const [invoiceTarget, setInvoiceTarget] = useState<{
     bidder: BidderBillingProfile;
     lots: Artwork[];
@@ -511,8 +512,8 @@ export function AdminPanel() {
 
             <button
               type="button"
-              onClick={() => void resetAuction()}
-              className="min-h-[44px] px-4 py-2 rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] hover:border-[#19706D] text-xs font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() => setResetModalOpen(true)}
+              className="min-h-[44px] px-4 py-2 rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] hover:border-[#923636] hover:text-[#923636] text-xs font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Catalogus herstellen</span>
@@ -1945,6 +1946,16 @@ export function AdminPanel() {
           defaultInvoiceNumber={`AFC-2026-${String(invoiceTarget.index).padStart(3, '0')}`}
         />
       )}
+
+      <ResetCatalogModal
+        open={resetModalOpen}
+        onClose={() => setResetModalOpen(false)}
+        onSuccess={() =>
+          setMessage(
+            'Catalogus hersteld: alle biedingen zijn gewist en alle werken staan opnieuw op de startprijs.'
+          )
+        }
+      />
     </div>
   );
 }

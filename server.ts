@@ -1491,7 +1491,12 @@ async function startServer(): Promise<void> {
     res.json({ auctionState: db.auctionState });
   });
 
-  app.post('/api/auction/reset', requireAdmin, (_req, res) => {
+  app.post('/api/auction/reset', requireAdmin, (req, res) => {
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    if (code !== '3000') {
+      res.status(400).json({ error: 'Ongeldige bevestigingscode. Voer 3000 in.' });
+      return;
+    }
     const preservedAdmin = db.adminCredential ?? null;
     db = createInitialSeed();
     db.adminCredential = preservedAdmin;
