@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Gavel, Pause, Play, Plus, RotateCcw } from 'lucide-react';
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Gavel,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+} from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
 import type { HammerStage, LotStatus } from '../types/auction';
 import {
@@ -32,6 +41,17 @@ export function AuctioneerDashboard() {
       null
     );
   }, [artworks, auctionState]);
+
+  const activeIndex = useMemo(() => {
+    if (!activeLot) return -1;
+    return artworks.findIndex((a) => a.id === activeLot.id);
+  }, [artworks, activeLot]);
+
+  const prevLot = activeIndex > 0 ? artworks[activeIndex - 1] : null;
+  const nextLot =
+    activeIndex >= 0 && activeIndex < artworks.length - 1
+      ? artworks[activeIndex + 1]
+      : null;
 
   const [floorPaddle, setFloorPaddle] = useState<string>('#001');
   const [customAmount, setCustomAmount] = useState<string>('');
@@ -99,10 +119,15 @@ export function AuctioneerDashboard() {
     setBusy(true);
     setFeedback(null);
     try {
+      const targetLot = artworks.find((a) => a.id === lotId);
+      if (targetLot && targetLot.status === 'upcoming') {
+        await updateArtwork(lotId, { status: 'live' });
+      }
       await updateAuctionState({
         activeLotId: lotId,
         hammerStage: 'open',
         auctionClosed: false,
+        timerAction: 'reset',
       });
     } catch (err) {
       setFeedback({
@@ -263,11 +288,81 @@ export function AuctioneerDashboard() {
         </div>
       </section>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 space-y-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
         {activeLot && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Linkerkolom: Huidig kunstwerk, aftelklok & zaalbod */}
-            <div className="lg:col-span-7 border border-[#E5E5E5] rounded-2xl bg-white p-5 sm:p-6 space-y-6">
+          <>
+            {/* Snelle lot-stappenbalk voor op de live veiling */}
+            <div className="border border-[#E5E5E5] rounded-2xl bg-white p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  disabled={busy || !prevLot}
+                  onClick={() => prevLot && void handleSetActiveLot(prevLot.id)}
+                  className="min-h-[44px] px-4 py-2 rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] hover:border-[#19706D] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
+                >
+                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    {prevLot ? `Vorig (${formatLotNumber(prevLot.lotNumber)})` : 'Vorig lot'}
+                  </span>
+                </button>
+
+                <div className="flex-1 min-w-[210px] sm:min-w-[280px]">
+                  <label htmlFor="quick-lot-jump" className="sr-only">
+                    Spring naar kunstwerk
+                  </label>
+                  <select
+                    id="quick-lot-jump"
+                    disabled={busy}
+                    value={activeLot.id}
+                    onChange={(e) => void handleSetActiveLot(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-[12px] border border-[#E5E5E5] bg-[#F7F7F7] text-xs sm:text-sm font-semibold text-[#363E49]"
+                  >
+                    {artworks.map((lot) => (
+                      <option key={lot.id} value={lot.id}>
+                        {formatLotNumber(lot.lotNumber)} · {lot.title || lot.artist}
+                        {lot.title ? ` (${lot.artist})` : ''}
+                        {lot.status === 'sold' ? ' — Toegewezen' : ''}
+                        {lot.status === 'passed' ? ' — Afgesloten' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <span className="font-mono text-xs text-[#5D6C7B] tabular-nums whitespace-nowrap">
+                  {activeIndex + 1} / {artworks.length}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3 shrink-0">
+                {nextLot ? (
+                  <>
+                    <p className="text-xs text-[#5D6C7B] truncate max-w-[260px]">
+                      Hierna:{' '}
+                      <span className="font-semibold text-[#363E49]">
+                        {formatLotNumber(nextLot.lotNumber)} · {nextLot.title || nextLot.artist}
+                      </span>
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleSetActiveLot(nextLot.id)}
+                      className="min-h-[46px] px-5 py-2.5 rounded-[12px] bg-[#19706D] hover:bg-[#1E5941] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
+                    >
+                      <span>Volgend kunstwerk ({formatLotNumber(nextLot.lotNumber)})</span>
+                      <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </>
+                ) : (
+                  <span className="text-xs font-semibold text-[#5D6C7B]">
+                    Laatste lot van de catalogus
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              {/* Linkerkolom: Huidig kunstwerk, aftelklok & zaalbod */}
+              <div className="lg:col-span-7 border border-[#E5E5E5] rounded-2xl bg-white p-5 sm:p-6 space-y-6">
               <div className="flex flex-col sm:flex-row gap-5 items-start border-b border-[#E5E5E5] pb-5">
                 <ArtworkImageFrame
                   src={activeLot.imageUrl}
@@ -403,6 +498,25 @@ export function AuctioneerDashboard() {
                     );
                   })}
                 </div>
+
+                {nextLot && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSetActiveLot(nextLot.id)}
+                    className={`mt-3 w-full min-h-[44px] px-4 py-2.5 rounded-[10px] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40 ${
+                      auctionState?.hammerStage === 'hammer_down'
+                        ? 'bg-[#1E5941] text-white hover:bg-[#19706D]'
+                        : 'border border-[#E5E5E5] bg-[#F7F7F7] text-[#363E49] hover:border-[#19706D] hover:bg-[#F0F3E1]'
+                    }`}
+                  >
+                    <span>
+                      Doorgaan naar {formatLotNumber(nextLot.lotNumber)} —{' '}
+                      {nextLot.title || nextLot.artist}
+                    </span>
+                    <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  </button>
+                )}
               </div>
 
               {/* Zaalbod registreren (enkel biednummer, geen namen) */}
@@ -566,7 +680,8 @@ export function AuctioneerDashboard() {
                 </div>
               )}
             </div>
-          </div>
+            </div>
+          </>
         )}
 
         {/* Lotenwachtrij */}
