@@ -40,6 +40,7 @@ export function ArtworkDetail({
   } = useAuction();
   const [zoomed, setZoomed] = useState(false);
   const [bidAmount, setBidAmount] = useState('');
+  const [pendingBidConfirmAmount, setPendingBidConfirmAmount] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [bidFeedback, setBidFeedback] = useState<{
     type: 'success' | 'error' | 'info';
@@ -67,8 +68,20 @@ export function ArtworkDetail({
   useEffect(() => {
     if (!artwork) return;
     setBidAmount(String(suggestedMinimum));
+    setPendingBidConfirmAmount(null);
     setBidFeedback(null);
   }, [artwork?.id]);
+
+  useEffect(() => {
+    if (pendingBidConfirmAmount === null) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape' && !submitting) {
+        setPendingBidConfirmAmount(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingBidConfirmAmount, submitting]);
 
   useEffect(() => {
     if (!artwork) return;
@@ -130,7 +143,7 @@ export function ArtworkDetail({
           { label: '+€500', amount: artwork.currentBid + 500 },
         ];
 
-  const submitBidAmount = async (amountValue: number) => {
+  const requestBidConfirmation = (amountValue: number) => {
     setBidFeedback(null);
 
     if (isLotClosed) {
@@ -159,6 +172,14 @@ export function ArtworkDetail({
       return;
     }
 
+    setBidAmount(String(amountValue));
+    setPendingBidConfirmAmount(amountValue);
+  };
+
+  const confirmSubmitBid = async () => {
+    if (pendingBidConfirmAmount === null || !currentBidderName) return;
+    const amountValue = pendingBidConfirmAmount;
+    setBidFeedback(null);
     setSubmitting(true);
     try {
       await placeBid({
@@ -167,11 +188,13 @@ export function ArtworkDetail({
         bidderNumber: currentBidderName,
         source: 'visitor',
       });
+      setPendingBidConfirmAmount(null);
       setBidFeedback({
         type: 'success',
         text: `Bod van ${formatEuro(amountValue)} geregistreerd op naam van ${currentBidderName}.`,
       });
     } catch (err) {
+      setPendingBidConfirmAmount(null);
       setBidFeedback({
         type: 'error',
         text: err instanceof Error ? err.message : 'Bod uitbrengen mislukt.',
@@ -184,7 +207,7 @@ export function ArtworkDetail({
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const numeric = Number(bidAmount);
-    void submitBidAmount(numeric);
+    requestBidConfirmation(numeric);
   };
 
   return (
@@ -416,7 +439,7 @@ export function ArtworkDetail({
                         key={opt.label}
                         type="button"
                         disabled={submitting}
-                        onClick={() => void submitBidAmount(opt.amount)}
+                        onClick={() => requestBidConfirmation(opt.amount)}
                         className="min-h-[46px] px-3 py-2 rounded-[12px] bg-white border border-[#3C7F90]/35 hover:border-[#19706D] hover:bg-[#F0F3E1] text-center transition-colors disabled:opacity-60 cursor-pointer"
                       >
                         <span className="block text-[11px] font-bold text-[#5D6C7B]">
@@ -483,6 +506,97 @@ export function ArtworkDetail({
           </div>
         </div>
       </div>
+
+      {/* Bevestigingsvenster voor bod */}
+      {pendingBidConfirmAmount !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#363E49]/45 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-bid-title"
+          onClick={() => {
+            if (!submitting) setPendingBidConfirmAmount(null);
+          }}
+        >
+          <div
+            className="w-full sm:max-w-md bg-white border border-[#E5E5E5] rounded-t-2xl sm:rounded-2xl p-6 sm:p-7 shadow-xl space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-[#E5E5E5] pb-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
+                  Stille veiling · Bevestiging
+                </p>
+                <h2
+                  id="confirm-bid-title"
+                  className="font-display text-2xl font-bold text-[#363E49] mt-1"
+                >
+                  Wil je dit bod echt uitbrengen?
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setPendingBidConfirmAmount(null)}
+                aria-label="Sluit bevestiging"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center text-[#5D6C7B] hover:text-[#363E49] disabled:opacity-40 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2.5">
+              <div className="flex items-baseline justify-between gap-3 text-xs text-[#5D6C7B]">
+                <span className="font-mono font-bold text-[#19706D]">
+                  {formatLotNumber(artwork.lotNumber)}
+                </span>
+                <span className="truncate font-semibold text-[#363E49]">
+                  {artwork.title || artwork.artist}
+                </span>
+              </div>
+
+              <div className="pt-2 border-t border-[#E5E5E5] flex items-baseline justify-between gap-3">
+                <span className="text-xs font-semibold text-[#5D6C7B]">Jouw bod</span>
+                <span className="font-mono text-2xl font-bold text-[#19706D] tabular-nums">
+                  {formatEuro(pendingBidConfirmAmount)}
+                </span>
+              </div>
+
+              <div className="flex items-baseline justify-between gap-3 text-xs">
+                <span className="text-[#5D6C7B]">Op naam van</span>
+                <span className="font-bold text-[#1E5941] truncate">
+                  {currentBidderName}
+                </span>
+              </div>
+            </div>
+
+            <p className="text-xs text-[#5D6C7B] leading-relaxed">
+              Controleer het bedrag goed. Zodra je bevestigt, wordt jouw bod definitief geregistreerd in de stille veiling.
+            </p>
+
+            <div className="flex flex-col-reverse sm:flex-row gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setPendingBidConfirmAmount(null)}
+                className="flex-1 min-h-[46px] px-4 py-2.5 rounded-[12px] border border-[#E5E5E5] bg-white hover:border-[#363E49] text-sm font-bold text-[#363E49] disabled:opacity-50 cursor-pointer"
+              >
+                Annuleren
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void confirmSubmitBid()}
+                className="flex-1 min-h-[46px] px-5 py-2.5 rounded-[12px] bg-[#19706D] hover:bg-[#1E5941] text-white text-sm font-bold transition-colors disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {submitting
+                  ? 'Bod registreren...'
+                  : `Ja, bied ${formatEuro(pendingBidConfirmAmount)}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Vergroot beeldvenster */}
       {zoomed && (

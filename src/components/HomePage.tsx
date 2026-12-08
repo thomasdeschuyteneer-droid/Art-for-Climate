@@ -126,7 +126,7 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
                 Tentoonstelling
               </p>
               <p className="font-display text-lg font-bold text-[#1E5941] mt-1">
-                Antichambre 1 &amp; 2
+                M Leuven
               </p>
             </div>
             <div className="py-5 pr-4 lg:px-6">
