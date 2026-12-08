@@ -197,6 +197,7 @@ export function InvoiceModal({
                 </span>
               </p>
               {bidder.email && <p className="text-[#5D6C7B]">{bidder.email}</p>}
+              {bidder.phone && <p className="text-[#5D6C7B]">Tel: {bidder.phone}</p>}
             </div>
 
             <div className="p-5 rounded-xl bg-[#F0F3E1]/60 border border-[#B4C232]/40 space-y-1.5 text-xs leading-relaxed">

@@ -7,7 +7,6 @@ import { HomePage } from './components/HomePage';
 import { ArtworkGallery } from './components/ArtworkGallery';
 import { FavoritesView } from './components/FavoritesView';
 import { ArtworkDetail } from './components/ArtworkDetail';
-import { FloorplanView } from './components/FloorplanView';
 import { AdminPanel } from './components/AdminPanel';
 import { AdminAuthGate, AdminLoginModal } from './components/AdminAuthGate';
 import { BidderModal } from './components/BidderModal';
@@ -28,7 +27,6 @@ function parseRouteFromLocation(): AppRoute {
     return { view: 'gallery' };
   }
   if (pathname === '/favorieten' || pathname === '/favorites') return { view: 'favorites' };
-  if (pathname === '/floorplan' || pathname === '/grondplan') return { view: 'floorplan' };
   if (
     pathname === '/admin' ||
     pathname === '/beheer' ||
@@ -50,8 +48,6 @@ function routeToPath(route: AppRoute): string {
       return '/favorieten';
     case 'artwork':
       return `/artwork/${encodeURIComponent(route.artworkId)}`;
-    case 'floorplan':
-      return '/grondplan';
     case 'admin':
       return '/beheer';
   }
@@ -128,7 +124,6 @@ function AuctionShell() {
             onOpenBidderModal={() => setBidderModalOpen(true)}
           />
         )}
-        {route.view === 'floorplan' && <FloorplanView onNavigate={navigate} />}
         {route.view === 'admin' &&
           (isAdmin ? (
             <AdminPanel />
@@ -182,13 +177,6 @@ function AuctionShell() {
               className="hover:text-[#19706D] cursor-pointer"
             >
               Favorieten{activeFavoritesCount > 0 ? ` (${activeFavoritesCount})` : ''}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ view: 'floorplan' })}
-              className="hover:text-[#19706D] cursor-pointer"
-            >
-              M Leuven
             </button>
             {isAdmin ? (
               <>

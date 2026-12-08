@@ -73,11 +73,14 @@ function AdminAuthForm({ targetLabel = 'Beheer', onSuccess }: AdminAuthFormProps
           ) : (
             <>
               <p>
-                Supabase-sleutel ontbreekt op deze deellink.
+                {isStaticShareHost
+                  ? 'Op deze statische deellink (ais-pre-...) zijn AI Studio Secrets afgeschermd.'
+                  : 'Supabase-sleutel ontbreekt in deze omgeving.'}
               </p>
               <p className="font-normal text-[#363E49]">
-                Voeg <span className="font-mono">VITE_SUPABASE_URL</span> en{' '}
-                <span className="font-mono">VITE_SUPABASE_ANON_KEY</span> toe bij <strong>Secrets</strong> (of bij Environment Variables op Vercel) zodat het aanmelden rechtstreeks via Supabase werkt.
+                {isStaticShareHost
+                  ? 'Google AI Studio geeft jouw Secrets (zoals VITE_SUPABASE_ANON_KEY) niet door aan statische deellinks. Open de actieve live omgeving hieronder, of publiceer via Netlify.'
+                  : 'Voeg VITE_SUPABASE_URL en VITE_SUPABASE_ANON_KEY toe bij Secrets (of Environment variables op Netlify) zodat het aanmelden rechtstreeks via Supabase werkt.'}
               </p>
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 {activeLiveUrl && (
@@ -85,7 +88,7 @@ function AdminAuthForm({ targetLabel = 'Beheer', onSuccess }: AdminAuthFormProps
                     href={activeLiveUrl}
                     className="inline-flex items-center px-3 py-1.5 rounded-lg bg-[#19706D] hover:bg-[#1E5941] text-white text-[11px] font-bold transition-colors"
                   >
-                    Open actieve beheeromgeving
+                    Open actieve live omgeving
                   </a>
                 )}
                 <button

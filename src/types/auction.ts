@@ -57,6 +57,7 @@ export interface BidderBillingProfile {
   companyName: string;
   vatNumber: string;
   email: string;
+  phone?: string;
   street: string;
   postalCode: string;
   city: string;

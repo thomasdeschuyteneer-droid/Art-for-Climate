@@ -27,10 +27,25 @@ function normalizeSupabaseUrl(raw: string): string {
   return trimmed;
 }
 
-const supabaseUrl = normalizeSupabaseUrl(import.meta.env.VITE_SUPABASE_URL || '');
+declare global {
+  interface Window {
+    __SUPABASE_RUNTIME_CONFIG__?: {
+      url?: string;
+      anonKey?: string;
+    };
+  }
+}
+
+const runtimeCfg =
+  typeof window !== 'undefined' ? window.__SUPABASE_RUNTIME_CONFIG__ : undefined;
+
+const supabaseUrl = normalizeSupabaseUrl(
+  import.meta.env.VITE_SUPABASE_URL || runtimeCfg?.url || ''
+);
 const supabaseAnonKey = (
   import.meta.env.VITE_SUPABASE_ANON_KEY ||
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  runtimeCfg?.anonKey ||
   ''
 ).trim();
 
@@ -119,6 +134,7 @@ export interface BidderRow {
   company_name: string;
   vat_number: string;
   email: string;
+  phone?: string;
   street: string;
   postal_code: string;
   city: string;
@@ -241,6 +257,7 @@ export function mapBidderRow(row: BidderRow): BidderBillingProfile {
     companyName: row.company_name ?? '',
     vatNumber: row.vat_number ?? '',
     email: row.email ?? '',
+    phone: row.phone ?? '',
     street: row.street ?? '',
     postalCode: row.postal_code ?? '',
     city: row.city ?? '',

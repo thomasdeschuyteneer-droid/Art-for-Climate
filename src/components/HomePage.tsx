@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ArrowRight, MapPin } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
 import { formatEuro, formatLotNumber } from '../utils/format';
 import { ArtworkImageFrame } from './ArtworkImageFrame';
@@ -67,14 +67,6 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
                   <span>Bekijk kunstwerken &amp; bied</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate({ view: 'floorplan' })}
-                  className="min-h-[48px] px-5 py-3 rounded-[12px] border border-[#E5E5E5] bg-white hover:border-[#19706D] text-[#363E49] hover:text-[#19706D] text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <MapPin className="w-4 h-4 text-[#19706D]" aria-hidden="true" />
-                  <span>Grondplan M Leuven</span>
-                </button>
               </div>
             </div>
 
@@ -131,7 +123,7 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
             </div>
             <div className="py-5 pl-4 lg:px-6">
               <p className="text-xs font-bold uppercase tracking-widest text-[#5D6C7B]">
-                Zalen M Leuven
+                Tentoonstelling
               </p>
               <p className="font-display text-lg font-bold text-[#1E5941] mt-1">
                 Antichambre 1 &amp; 2
@@ -268,10 +260,10 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
           </div>
           <button
             type="button"
-            onClick={() => onNavigate({ view: 'floorplan' })}
+            onClick={() => onNavigate({ view: 'gallery' })}
             className="min-h-[44px] px-5 py-2.5 rounded-[12px] bg-[#1E5941] hover:bg-[#19706D] text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Grondplan M Leuven
+            Bekijk kunstwerken
           </button>
         </div>
       </section>

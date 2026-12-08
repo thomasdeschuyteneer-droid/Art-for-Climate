@@ -22,12 +22,13 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
   const [mode, setMode] = useState<'register' | 'login'>('register');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [showBillingFields, setShowBillingFields] = useState(false);
   const [companyName, setCompanyName] = useState('');
   const [vatNumber, setVatNumber] = useState('');
   const [street, setStreet] = useState('');
-  const [postalCode, setPostalCode] = useState('3000');
-  const [city, setCity] = useState('Leuven');
+  const [postalCode, setPostalCode] = useState('');
+  const [city, setCity] = useState('');
   const [country, setCountry] = useState('België');
   const [existingInput, setExistingInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -59,6 +60,28 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
       return;
     }
 
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError('Vul een geldig e-mailadres in.');
+      return;
+    }
+
+    const trimmedPhone = phone.trim();
+    if (trimmedPhone.replace(/[^0-9]/g, '').length < 6) {
+      setError('Vul een geldig telefoonnummer in.');
+      return;
+    }
+
+    const trimmedStreet = street.trim();
+    const trimmedPostal = postalCode.trim();
+    const trimmedCity = city.trim();
+    const trimmedCountry = country.trim() || 'België';
+
+    if (trimmedStreet.length < 2 || trimmedPostal.length < 2 || trimmedCity.length < 2) {
+      setError('Vul jouw volledige adres (straat, huisnummer, postcode en gemeente) in.');
+      return;
+    }
+
     const trimmedVat = vatNumber.trim();
     let normalizedVat = '';
     if (trimmedVat) {
@@ -78,17 +101,22 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
         name: normalizedName,
         companyName: companyName.trim(),
         vatNumber: normalizedVat,
-        email: email.trim(),
-        street: street.trim(),
-        postalCode: postalCode.trim() || '3000',
-        city: city.trim() || 'Leuven',
-        country: country.trim() || 'België',
+        email: trimmedEmail,
+        phone: trimmedPhone,
+        street: trimmedStreet,
+        postalCode: trimmedPostal,
+        city: trimmedCity,
+        country: trimmedCountry,
       });
       setName('');
       setCompanyName('');
       setVatNumber('');
       setEmail('');
+      setPhone('');
       setStreet('');
+      setPostalCode('');
+      setCity('');
+      setCountry('België');
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Inschrijving mislukt.');
@@ -320,6 +348,88 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
               </div>
             </div>
 
+            <div>
+              <label htmlFor="bidder-phone" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                Telefoonnummer *
+              </label>
+              <input
+                id="bidder-phone"
+                type="tel"
+                required
+                autoComplete="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="bv. +32 470 12 34 56"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+              />
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label htmlFor="bidder-street" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                  Adres (straat en huisnummer) *
+                </label>
+                <input
+                  id="bidder-street"
+                  type="text"
+                  required
+                  autoComplete="street-address"
+                  value={street}
+                  onChange={(e) => setStreet(e.target.value)}
+                  placeholder="bv. Bondgenotenlaan 120"
+                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label htmlFor="bidder-postal" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                    Postcode *
+                  </label>
+                  <input
+                    id="bidder-postal"
+                    type="text"
+                    required
+                    autoComplete="postal-code"
+                    value={postalCode}
+                    onChange={(e) => setPostalCode(e.target.value)}
+                    placeholder="bv. 3000"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="bidder-city" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                    Gemeente / Stad *
+                  </label>
+                  <input
+                    id="bidder-city"
+                    type="text"
+                    required
+                    autoComplete="address-level2"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    placeholder="bv. Leuven"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="bidder-country" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                    Land *
+                  </label>
+                  <input
+                    id="bidder-country"
+                    type="text"
+                    required
+                    autoComplete="country-name"
+                    value={country}
+                    onChange={(e) => setCountry(e.target.value)}
+                    placeholder="België"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="pt-1">
               <button
                 type="button"
@@ -327,8 +437,8 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
                 className="text-xs font-bold text-[#19706D] hover:underline cursor-pointer"
               >
                 {showBillingFields
-                  ? '− Verberg facturatie- & bedrijfsgegevens (optioneel)'
-                  : '+ Bedrijfsnaam, btw-nummer of factuuradres toevoegen (optioneel)'}
+                  ? '− Verberg bedrijfsgegevens (optioneel)'
+                  : '+ Bedrijfsnaam of btw-nummer toevoegen (optioneel)'}
               </button>
             </div>
 
@@ -360,62 +470,6 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
                       onChange={(e) => setVatNumber(e.target.value)}
                       placeholder="BE 0544.963.123"
                       className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono font-semibold rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="bidder-street" className="block text-xs font-bold text-[#363E49] mb-1.5">
-                    Factuuradres (straat en huisnummer)
-                  </label>
-                  <input
-                    id="bidder-street"
-                    type="text"
-                    value={street}
-                    onChange={(e) => setStreet(e.target.value)}
-                    placeholder="bv. Bondgenotenlaan 120"
-                    className="w-full min-h-[42px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-3 gap-3">
-                  <div>
-                    <label htmlFor="bidder-postal" className="block text-xs font-bold text-[#363E49] mb-1.5">
-                      Postcode
-                    </label>
-                    <input
-                      id="bidder-postal"
-                      type="text"
-                      value={postalCode}
-                      onChange={(e) => setPostalCode(e.target.value)}
-                      placeholder="3000"
-                      className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="bidder-city" className="block text-xs font-bold text-[#363E49] mb-1.5">
-                      Gemeente / Stad
-                    </label>
-                    <input
-                      id="bidder-city"
-                      type="text"
-                      value={city}
-                      onChange={(e) => setCity(e.target.value)}
-                      placeholder="Leuven"
-                      className="w-full min-h-[42px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="bidder-country" className="block text-xs font-bold text-[#363E49] mb-1.5">
-                      Land
-                    </label>
-                    <input
-                      id="bidder-country"
-                      type="text"
-                      value={country}
-                      onChange={(e) => setCountry(e.target.value)}
-                      placeholder="België"
-                      className="w-full min-h-[42px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
                     />
                   </div>
                 </div>

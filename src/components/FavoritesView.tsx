@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Award, Heart, MapPin, Trash2 } from 'lucide-react';
+import { ArrowRight, Award, Heart, Trash2 } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
 import {
   M_LEUVEN_ROOMS,
@@ -53,7 +53,7 @@ export function FavoritesView({ onNavigate, onOpenBidderModal }: FavoritesViewPr
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-[#E5E5E5]">
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
-              M Leuven · Art for Climate
+              Leuven 2030 · Art for Climate
             </p>
             <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#19706D] mt-1">
               Mijn favorieten ({favoriteArtworks.length})
@@ -137,15 +137,6 @@ export function FavoritesView({ onNavigate, onOpenBidderModal }: FavoritesViewPr
                 </button>
               ))}
             </div>
-
-            <button
-              type="button"
-              onClick={() => onNavigate({ view: 'floorplan' })}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-[10px] bg-[#F0F3E1] text-[#1E5941] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#DEE9EC] transition-colors cursor-pointer"
-            >
-              <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Grondplan</span>
-            </button>
           </div>
         )}
 

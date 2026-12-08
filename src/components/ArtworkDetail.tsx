@@ -297,16 +297,23 @@ export function ArtworkDetail({
             <div className="py-3.5 grid grid-cols-3 gap-4">
               <dt className="text-[#5D6C7B] font-semibold">Afmetingen</dt>
               <dd className="col-span-2 font-mono text-xs text-[#363E49] tabular-nums self-center">
-                {artwork.dimensions}
+                {artwork.dimensions.replace(/voorwaarden in catalogus/gi, 'voorwaarden ter plaatse te lezen')}
               </dd>
             </div>
             <div className="py-3.5 grid grid-cols-3 gap-4">
               <dt className="text-[#5D6C7B] font-semibold">Zaal</dt>
               <dd className="col-span-2 text-[#363E49]">
-                M Leuven · {artwork.galleryRoom}
+                {artwork.galleryRoom}
               </dd>
             </div>
           </dl>
+
+          {(artwork.medium.toLowerCase().includes('huiskamerconcert') ||
+            artwork.category.toLowerCase().includes('huiskamerconcert')) && (
+            <div className="p-4 rounded-xl bg-[#F0F3E1]/80 border border-[#B4C232]/60 text-xs text-[#1E5941] font-semibold leading-relaxed">
+              Voorwaarden huiskamerconcert: de concrete voorwaarden zijn ter plaatse in het echt te lezen.
+            </div>
+          )}
 
           {/* Stille Veiling Biedsectie */}
           <div className="bg-[#DEE9EC]/55 border border-[#3C7F90]/25 rounded-2xl p-6 space-y-5">

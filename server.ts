@@ -104,6 +104,7 @@ interface BidderRecord {
   companyName: string;
   vatNumber: string;
   email: string;
+  phone: string;
   street: string;
   postalCode: string;
   city: string;
@@ -709,9 +710,10 @@ async function startServer(): Promise<void> {
     const companyName = typeof req.body?.companyName === 'string' ? req.body.companyName.trim() : '';
     const rawVat = typeof req.body?.vatNumber === 'string' ? req.body.vatNumber.trim() : '';
     const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
     const street = typeof req.body?.street === 'string' ? req.body.street.trim() : '';
     const postalCode = typeof req.body?.postalCode === 'string' ? req.body.postalCode.trim() : '';
-    const city = typeof req.body?.city === 'string' && req.body.city.trim() ? req.body.city.trim() : 'Leuven';
+    const city = typeof req.body?.city === 'string' ? req.body.city.trim() : '';
     const country = typeof req.body?.country === 'string' && req.body.country.trim() ? req.body.country.trim() : 'België';
 
     let normalizedVat = '';
@@ -727,8 +729,20 @@ async function startServer(): Promise<void> {
       normalizedVat = parsedVat;
     }
 
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       res.status(400).json({ error: 'Vul een geldig e-mailadres in.' });
+      return;
+    }
+
+    if (phone.replace(/[^0-9]/g, '').length < 6) {
+      res.status(400).json({ error: 'Vul een geldig telefoonnummer in.' });
+      return;
+    }
+
+    if (street.length < 2 || postalCode.length < 2 || city.length < 2) {
+      res.status(400).json({
+        error: 'Vul jouw volledige adres (straat, huisnummer, postcode en gemeente) in.',
+      });
       return;
     }
 
@@ -785,6 +799,7 @@ async function startServer(): Promise<void> {
       if (companyName) existingByName.companyName = companyName.slice(0, 120);
       if (normalizedVat) existingByName.vatNumber = normalizedVat;
       if (email) existingByName.email = email.slice(0, 120);
+      if (phone) existingByName.phone = phone.slice(0, 40);
       if (street) existingByName.street = street.slice(0, 140);
       if (postalCode) existingByName.postalCode = postalCode.slice(0, 20);
       if (city) existingByName.city = city.slice(0, 60);
@@ -808,8 +823,9 @@ async function startServer(): Promise<void> {
       companyName: companyName.slice(0, 120),
       vatNumber: normalizedVat,
       email: email.slice(0, 120),
+      phone: phone.slice(0, 40),
       street: street.slice(0, 140),
-      postalCode: (postalCode || '3000').slice(0, 20),
+      postalCode: postalCode.slice(0, 20),
       city: city.slice(0, 60),
       country: country.slice(0, 60),
       registeredAt: new Date().toISOString(),
@@ -871,6 +887,9 @@ async function startServer(): Promise<void> {
     }
     if (typeof req.body?.email === 'string') {
       bidder.email = req.body.email.trim().slice(0, 120);
+    }
+    if (typeof req.body?.phone === 'string') {
+      bidder.phone = req.body.phone.trim().slice(0, 40);
     }
     if (typeof req.body?.street === 'string') {
       bidder.street = req.body.street.trim().slice(0, 140);
@@ -998,9 +1017,10 @@ async function startServer(): Promise<void> {
         companyName: '',
         vatNumber: '',
         email: '',
+        phone: '',
         street: '',
-        postalCode: '3000',
-        city: 'Leuven',
+        postalCode: '',
+        city: '',
         country: 'België',
         registeredAt: new Date().toISOString(),
       };
@@ -1558,10 +1578,35 @@ async function startServer(): Promise<void> {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(distDir, 'index.html'));
-    });
+    const indexPath = path.resolve(distDir, 'index.html');
+    const runtimeConfig = {
+      url: (process.env.VITE_SUPABASE_URL || '').trim(),
+      anonKey: (
+        process.env.VITE_SUPABASE_ANON_KEY ||
+        process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+        ''
+      ).trim(),
+    };
+    const runtimeScript =
+      runtimeConfig.anonKey
+        ? `<script>window.__SUPABASE_RUNTIME_CONFIG__=${JSON.stringify(runtimeConfig).replace(/</g, '\\u003c')};</script>`
+        : '';
+
+    const serveProdIndex = (_req: express.Request, res: express.Response) => {
+      try {
+        let html = fs.readFileSync(indexPath, 'utf-8');
+        if (runtimeScript) {
+          html = html.replace('</head>', `${runtimeScript}</head>`);
+        }
+        res.type('html').send(html);
+      } catch {
+        res.sendFile(indexPath);
+      }
+    };
+
+    app.get('/', serveProdIndex);
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', serveProdIndex);
   }
 
   app.listen(PORT, '0.0.0.0', () => {

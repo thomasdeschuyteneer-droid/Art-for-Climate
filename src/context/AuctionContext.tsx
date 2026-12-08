@@ -22,6 +22,7 @@ import {
   type ArtworkRow,
   type AuctionStateRow,
   type BidRow,
+  type BidderRow,
 } from '../lib/supabase';
 
 interface AuctionUpdatePayload extends Partial<AuctionState> {
@@ -34,11 +35,12 @@ export interface BidderRegistrationInput {
   name: string;
   companyName?: string;
   vatNumber?: string;
-  email?: string;
-  street?: string;
-  postalCode?: string;
-  city?: string;
-  country?: string;
+  email: string;
+  phone: string;
+  street: string;
+  postalCode: string;
+  city: string;
+  country: string;
 }
 
 interface AuctionContextValue {
@@ -79,7 +81,6 @@ interface AuctionContextValue {
     base64: string;
     replaceExisting?: boolean;
   }) => Promise<{ importedCount: number; totalPages: number; message: string; rawPreview?: string }>;
-  uploadFloorplan: (input: { fileName: string; dataUrl: string }) => Promise<string>;
   uploadArtworkImage: (input: { fileName: string; dataUrl: string }) => Promise<string>;
   fetchBillingData: () => Promise<void>;
   updateBillingProfile: (
@@ -265,6 +266,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
             .select('email')
             .maybeSingle();
           if (!adminErr && adminRow?.email) {
+            await supabase.realtime.setAuth(session.access_token);
             setMemoryToken(session.access_token);
             backendAvailableRef.current = true;
             setBackendAvailable(true);
@@ -453,6 +455,63 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const adminFetch = useCallback(
+    async (url: string, options: RequestInit = {}) => {
+      const headers: Record<string, string> = {
+        ...((options.headers as Record<string, string>) || {}),
+      };
+      if (authTokenRef.current) {
+        headers.Authorization = `Bearer ${authTokenRef.current}`;
+      }
+      const res = await fetch(url, { ...options, headers });
+      if (res.status === 401) {
+        setMemoryToken(null);
+        setBillingProfiles([]);
+        setAuthStatus((prev) => ({ ...prev, authenticated: false, username: null }));
+      }
+      return res;
+    },
+    [setMemoryToken]
+  );
+
+  const fetchBillingData = useCallback(async () => {
+    if (!authTokenRef.current) return;
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const [biddersRes, settingsRes] = await Promise.all([
+          supabase.from('bidders').select('*').order('registered_at', { ascending: true }),
+          supabase.from('organizer_settings').select('*').eq('id', 'main').maybeSingle(),
+        ]);
+        if (!biddersRes.error && biddersRes.data) {
+          setBillingProfiles((biddersRes.data as any[]).map(mapBidderRow));
+        }
+        if (!settingsRes.error && settingsRes.data) {
+          setOrganizerSettings(mapOrganizerSettingsRow(settingsRes.data as any));
+        }
+      } catch {
+        // Negeer netwerkfout
+      }
+      return;
+    }
+    if (!backendAvailableRef.current) {
+      setBillingProfiles(loadLocalBillingProfiles());
+      setOrganizerSettings(loadLocalOrganizerSettings());
+      return;
+    }
+    try {
+      const res = await adminFetch('/api/admin/billing');
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        bidders: BidderBillingProfile[];
+        organizerSettings: InvoiceOrganizerSettings;
+      };
+      if (Array.isArray(data.bidders)) setBillingProfiles(data.bidders);
+      if (data.organizerSettings) setOrganizerSettings(data.organizerSettings);
+    } catch {
+      // Negeer netwerkfout
+    }
+  }, [adminFetch]);
+
   useEffect(() => {
     if (typeof BroadcastChannel !== 'undefined') {
       const ch = new BroadcastChannel('art_for_climate_sync');
@@ -527,38 +586,6 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
             }
           }
         )
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'bids' },
-          (payload) => {
-            if (!authTokenRef.current) return;
-            if (payload.eventType === 'DELETE') {
-              const oldId = (payload.old as { id?: string } | null)?.id;
-              if (!oldId) return;
-              setSnapshot((prev) => ({
-                ...prev,
-                bids: prev.bids.filter((b) => b.id !== oldId),
-              }));
-              return;
-            }
-            if (payload.new && typeof payload.new === 'object') {
-              const nextBid = mapBidRow(payload.new as BidRow);
-              setSnapshot((prev) => {
-                const withoutDup = prev.bids.filter((b) => b.id !== nextBid.id);
-                const nextBids = [nextBid, ...withoutDup]
-                  .sort(
-                    (a, b) =>
-                      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-                  )
-                  .slice(0, 500);
-                return {
-                  ...prev,
-                  bids: nextBids,
-                };
-              });
-            }
-          }
-        )
         .subscribe((status) => {
           if (status === 'SUBSCRIBED') {
             setConnected(true);
@@ -606,6 +633,16 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
             setSnapshot(parsed.snapshot);
             setLoading(false);
             setError(null);
+            if (
+              authTokenRef.current &&
+              (event.type === 'bidder_registered' ||
+                event.type === 'bidder_updated' ||
+                event.type === 'bid_placed' ||
+                event.type === 'bid_undone' ||
+                event.type === 'auction_reset')
+            ) {
+              void fetchBillingData();
+            }
           }
         } catch {
           // Negeer lege keepalive-berichten
@@ -665,64 +702,120 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
         window.clearTimeout(reconnectTimer);
       }
     };
-  }, [refreshState, refreshAuthStatus, setMemoryToken]);
+  }, [fetchBillingData, refreshState, refreshAuthStatus, setMemoryToken]);
 
-  const adminFetch = useCallback(
-    async (url: string, options: RequestInit = {}) => {
-      const headers: Record<string, string> = {
-        ...((options.headers as Record<string, string>) || {}),
-      };
-      if (authTokenRef.current) {
-        headers.Authorization = `Bearer ${authTokenRef.current}`;
-      }
-      const res = await fetch(url, { ...options, headers });
-      if (res.status === 401) {
-        setMemoryToken(null);
-        setBillingProfiles([]);
-        setAuthStatus((prev) => ({ ...prev, authenticated: false, username: null }));
-      }
-      return res;
-    },
-    [setMemoryToken]
-  );
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase || !authToken) return;
+    const client = supabase;
+    let active = true;
+    let adminChannel: ReturnType<typeof client.channel> | null = null;
 
-  const fetchBillingData = useCallback(async () => {
-    if (!authTokenRef.current) return;
-    if (isSupabaseConfigured && supabase) {
+    const setupAdminRealtime = async () => {
       try {
-        const [biddersRes, settingsRes] = await Promise.all([
-          supabase.from('bidders').select('*').order('registered_at', { ascending: true }),
-          supabase.from('organizer_settings').select('*').eq('id', 'main').maybeSingle(),
-        ]);
-        if (!biddersRes.error && biddersRes.data) {
-          setBillingProfiles((biddersRes.data as any[]).map(mapBidderRow));
-        }
-        if (!settingsRes.error && settingsRes.data) {
-          setOrganizerSettings(mapOrganizerSettingsRow(settingsRes.data as any));
-        }
+        await client.realtime.setAuth(authToken);
       } catch {
-        // Negeer netwerkfout
+        // Negeer als socket nog verbindt
       }
-      return;
-    }
-    if (!backendAvailableRef.current) {
-      setBillingProfiles(loadLocalBillingProfiles());
-      setOrganizerSettings(loadLocalOrganizerSettings());
-      return;
-    }
-    try {
-      const res = await adminFetch('/api/admin/billing');
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        bidders: BidderBillingProfile[];
-        organizerSettings: InvoiceOrganizerSettings;
-      };
-      if (Array.isArray(data.bidders)) setBillingProfiles(data.bidders);
-      if (data.organizerSettings) setOrganizerSettings(data.organizerSettings);
-    } catch {
-      // Negeer netwerkfout
-    }
-  }, [adminFetch]);
+      if (!active) return;
+
+      adminChannel = client
+        .channel(`art-for-climate-admin-${Date.now()}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'bids' },
+          (payload) => {
+            if (payload.eventType === 'DELETE') {
+              const oldId = (payload.old as { id?: string } | null)?.id;
+              if (!oldId) return;
+              setSnapshot((prev) => ({
+                ...prev,
+                bids: prev.bids.filter((b) => b.id !== oldId),
+              }));
+              return;
+            }
+            if (payload.new && typeof payload.new === 'object') {
+              const nextBid = mapBidRow(payload.new as BidRow);
+              setSnapshot((prev) => {
+                const withoutDup = prev.bids.filter((b) => b.id !== nextBid.id);
+                const nextBids = [nextBid, ...withoutDup]
+                  .sort(
+                    (a, b) =>
+                      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+                  )
+                  .slice(0, 500);
+                return {
+                  ...prev,
+                  bids: nextBids,
+                };
+              });
+            }
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'bidders' },
+          (payload) => {
+            if (payload.eventType === 'DELETE') {
+              const oldNum = (payload.old as { bidder_number?: string } | null)?.bidder_number;
+              if (!oldNum) return;
+              setSnapshot((prev) => ({
+                ...prev,
+                bidders: prev.bidders.filter(
+                  (b) => b.bidderNumber.toLowerCase() !== oldNum.toLowerCase()
+                ),
+              }));
+              setBillingProfiles((prev) =>
+                prev.filter((p) => p.bidderNumber.toLowerCase() !== oldNum.toLowerCase())
+              );
+              return;
+            }
+            if (payload.new && typeof payload.new === 'object') {
+              const row = payload.new as BidderRow;
+              const mappedProfile = mapBidderRow(row);
+              const displayName = mappedProfile.name.trim() || mappedProfile.bidderNumber;
+              const summary: BidderSummary = {
+                bidderNumber: displayName,
+                city: mappedProfile.city || 'Leuven',
+                registeredAt: mappedProfile.registeredAt || new Date().toISOString(),
+              };
+
+              setSnapshot((prev) => {
+                const withoutDup = prev.bidders.filter(
+                  (b) => b.bidderNumber.toLowerCase() !== summary.bidderNumber.toLowerCase()
+                );
+                return {
+                  ...prev,
+                  bidders: [...withoutDup, summary],
+                };
+              });
+
+              setBillingProfiles((prev) => {
+                const withoutDup = prev.filter(
+                  (p) => p.bidderNumber.toLowerCase() !== mappedProfile.bidderNumber.toLowerCase()
+                );
+                return [...withoutDup, mappedProfile];
+              });
+            }
+          }
+        )
+        .subscribe();
+    };
+
+    void setupAdminRealtime();
+
+    const syncInterval = window.setInterval(() => {
+      void refreshState();
+      void fetchBillingData();
+    }, 5000);
+
+    return () => {
+      active = false;
+      window.clearInterval(syncInterval);
+      if (adminChannel) {
+        void client.removeChannel(adminChannel);
+      }
+    };
+  }, [authToken, fetchBillingData, refreshState]);
 
   const loginAdmin = useCallback(
     async (username: string, password: string) => {
@@ -739,7 +832,16 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           password,
         });
         if (signInError || !data.session) {
-          throw new Error('Ongeldig e-mailadres of wachtwoord.');
+          const msg = signInError?.message || '';
+          if (/email not confirmed/i.test(msg)) {
+            throw new Error(
+              'Dit e-mailadres is in Supabase nog niet bevestigd. Bevestig de gebruiker bij Authentication → Users in Supabase.'
+            );
+          }
+          if (/invalid login credentials/i.test(msg)) {
+            throw new Error('Ongeldig e-mailadres of wachtwoord.');
+          }
+          throw new Error(msg ? `Aanmelden mislukt: ${msg}` : 'Ongeldig e-mailadres of wachtwoord.');
         }
 
         await supabase.realtime.setAuth(data.session.access_token);
@@ -822,8 +924,13 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
             'De server is nog aan het opstarten. Wacht enkele seconden en probeer opnieuw.'
           );
         }
+        const isStaticShare =
+          typeof window !== 'undefined' &&
+          window.location.hostname.startsWith('ais-pre-');
         throw new Error(
-          'Supabase is nog niet gekoppeld (VITE_SUPABASE_ANON_KEY ontbreekt in Secrets) en op deze statische deellink draait geen lokale server. Voeg VITE_SUPABASE_ANON_KEY toe bij Secrets.'
+          isStaticShare
+            ? 'Op deze statische deellink (ais-pre-...) verbergt AI Studio uit veiligheidsoverwegingen jouw Secrets (zoals VITE_SUPABASE_ANON_KEY). Open de actieve live app-omgeving (ais-dev-...) of publiceer via Netlify.'
+            : 'Supabase is nog niet gekoppeld (VITE_SUPABASE_ANON_KEY ontbreekt in Secrets) en op deze URL draait geen live server. Voeg VITE_SUPABASE_ANON_KEY toe bij Secrets.'
         );
       }
 
@@ -914,15 +1021,24 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
       }
 
       const cleanEmail = (input.email ?? '').trim();
-      if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         throw new Error('Vul een geldig e-mailadres in.');
       }
 
+      const cleanPhone = (input.phone ?? '').trim();
+      if (cleanPhone.replace(/[^0-9]/g, '').length < 6) {
+        throw new Error('Vul een geldig telefoonnummer in.');
+      }
+
       const cleanStreet = (input.street ?? '').trim();
-      const cleanPostal = (input.postalCode ?? '').trim() || '3000';
-      const cleanCity = (input.city ?? '').trim() || 'Leuven';
+      const cleanPostal = (input.postalCode ?? '').trim();
+      const cleanCity = (input.city ?? '').trim();
       const cleanCountry = (input.country ?? '').trim() || 'België';
       const cleanCompany = (input.companyName ?? '').trim();
+
+      if (cleanStreet.length < 2 || cleanPostal.length < 2 || cleanCity.length < 2) {
+        throw new Error('Vul jouw volledige adres (straat, huisnummer, postcode en gemeente) in.');
+      }
 
       if (isSupabaseConfigured && supabase) {
         const { data, error: rpcErr } = await supabase.rpc('register_silent_bidder', {
@@ -931,6 +1047,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           p_company_name: cleanCompany,
           p_vat_number: normalizedVat,
           p_email: cleanEmail,
+          p_phone: cleanPhone,
           p_street: cleanStreet,
           p_postal_code: cleanPostal,
           p_city: cleanCity,
@@ -954,6 +1071,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
                   company_name: cleanCompany,
                   vat_number: normalizedVat,
                   email: cleanEmail,
+                  phone: cleanPhone,
                   street: cleanStreet,
                   postal_code: cleanPostal,
                   city: cleanCity,
@@ -1045,6 +1163,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           companyName: cleanCompany,
           vatNumber: normalizedVat,
           email: cleanEmail,
+          phone: cleanPhone,
           street: cleanStreet,
           postalCode: cleanPostal,
           city: cleanCity,
@@ -1081,6 +1200,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           name: normalizedName,
           bidderNumber: normalizedName,
           email: cleanEmail,
+          phone: cleanPhone,
           street: cleanStreet,
           postalCode: cleanPostal,
           city: cleanCity,
@@ -2031,51 +2151,6 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
     [adminFetch, refreshState]
   );
 
-  const uploadFloorplan = useCallback(
-    async (input: { fileName: string; dataUrl: string }) => {
-      if (isSupabaseConfigured && supabase) {
-        const { data, error: fpErr } = await supabase
-          .from('auction_state')
-          .update({
-            floorplan_image_url: input.dataUrl,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', 'main')
-          .select('*')
-          .single();
-        if (fpErr || !data) {
-          throw new Error(fpErr?.message || 'Grondplan opladen mislukt.');
-        }
-        const nextState = mapAuctionStateRow(data as AuctionStateRow);
-        setSnapshot((prev) => ({ ...prev, auctionState: nextState }));
-        return input.dataUrl;
-      }
-
-      if (!backendAvailableRef.current) {
-        const nextState: AuctionState = {
-          ...snapshot.auctionState,
-          floorplanImageUrl: input.dataUrl,
-          updatedAt: new Date().toISOString(),
-        };
-        const nextSnap: AuctionSnapshot = { ...snapshot, auctionState: nextState };
-        setSnapshot(nextSnap);
-        persistLocalFallback(nextSnap);
-        return input.dataUrl;
-      }
-
-      const res = await adminFetch('/api/import/floorplan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Grondplan opladen mislukt.');
-      await refreshState();
-      return data.floorplanImageUrl as string;
-    },
-    [adminFetch, persistLocalFallback, refreshState, snapshot]
-  );
-
   const uploadArtworkImage = useCallback(
     async (input: { fileName: string; dataUrl: string }) => {
       if (isSupabaseConfigured || !backendAvailableRef.current) {
@@ -2116,9 +2191,10 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           company_name: (payload.companyName ?? existing?.companyName ?? '').trim(),
           vat_number: normalizedVat ?? existing?.vatNumber ?? '',
           email: (payload.email ?? existing?.email ?? '').trim(),
+          phone: (payload.phone ?? existing?.phone ?? '').trim(),
           street: (payload.street ?? existing?.street ?? '').trim(),
-          postal_code: (payload.postalCode ?? existing?.postalCode ?? '3000').trim(),
-          city: (payload.city ?? existing?.city ?? 'Leuven').trim(),
+          postal_code: (payload.postalCode ?? existing?.postalCode ?? '').trim(),
+          city: (payload.city ?? existing?.city ?? '').trim(),
           country: (payload.country ?? existing?.country ?? 'België').trim(),
           registered_at: existing?.registeredAt ?? new Date().toISOString(),
         };
@@ -2157,9 +2233,10 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
                 companyName: '',
                 vatNumber: '',
                 email: '',
+                phone: '',
                 street: '',
-                postalCode: '3000',
-                city: 'Leuven',
+                postalCode: '',
+                city: '',
                 country: 'België',
                 registeredAt: new Date().toISOString(),
               }),
@@ -2352,7 +2429,6 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
     deleteArtwork,
     updateAuctionState,
     importCatalogPdf,
-    uploadFloorplan,
     uploadArtworkImage,
     fetchBillingData,
     updateBillingProfile,

@@ -5,7 +5,6 @@ export type AppRoute =
   | { view: 'gallery' }
   | { view: 'favorites' }
   | { view: 'artwork'; artworkId: string }
-  | { view: 'floorplan' }
   | { view: 'admin' };
 
 interface HeaderNavProps {
@@ -31,7 +30,6 @@ export function HeaderNav({
     { label: 'Startpagina', view: 'home', href: '/', target: { view: 'home' } },
     { label: 'Kunstwerken', view: 'gallery', href: '/kunstwerken', target: { view: 'gallery' } },
     { label: 'Favorieten', view: 'favorites', href: '/favorieten', target: { view: 'favorites' } },
-    { label: 'M Leuven', view: 'floorplan', href: '/grondplan', target: { view: 'floorplan' } },
   ];
 
   const adminNavItems: Array<{ label: string; view: AppRoute['view']; href: string; target: AppRoute }> = [

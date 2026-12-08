@@ -9,7 +9,6 @@ import {
   FileUp,
   Gavel,
   Globe,
-  ImagePlus,
   Lock,
   Megaphone,
   Plus,
@@ -99,7 +98,6 @@ export function AdminPanel() {
     updateArtwork,
     deleteArtwork,
     importCatalogPdf,
-    uploadFloorplan,
     uploadArtworkImage,
     fetchBillingData,
     updateBillingProfile,
@@ -126,7 +124,6 @@ export function AdminPanel() {
   const [formState, setFormState] = useState(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [importingPdf, setImportingPdf] = useState(false);
-  const [uploadingFloorplan, setUploadingFloorplan] = useState(false);
   const [replaceOnImport, setReplaceOnImport] = useState(true);
   const [pdfPreviewText, setPdfPreviewText] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -540,23 +537,6 @@ export function AdminPanel() {
     }
   };
 
-  const handleFloorplanUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingFloorplan(true);
-    setMessage(null);
-    try {
-      const dataUrl = await readFileAsBase64(file);
-      await uploadFloorplan({ fileName: file.name, dataUrl });
-      setMessage(`Grondplan "${file.name}" opgeladen en live op de pagina M Leuven geplaatst.`);
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Grondplan opladen mislukt.');
-    } finally {
-      setUploadingFloorplan(false);
-      e.target.value = '';
-    }
-  };
-
   const handleArtworkImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -576,7 +556,7 @@ export function AdminPanel() {
       Kunstenaar: lot.artist,
       Techniek: lot.medium,
       Afmetingen: lot.dimensions,
-      'Zaal M Leuven': lot.galleryRoom,
+      'Zaal': lot.galleryRoom,
       'Startbod (EUR)': lot.startingBid,
       'Hoogste bod (EUR)': lot.currentBid > 0 ? lot.currentBid : 0,
       'Hoogste bieder': lot.highestBidderNumber ?? '—',
@@ -602,6 +582,7 @@ export function AdminPanel() {
         'Bedrijfsnaam / Organisatie': profile?.companyName || '—',
         'BTW-nummer': profile?.vatNumber || 'Nog aan te vullen',
         'E-mailadres': profile?.email || '—',
+        'Telefoonnummer': profile?.phone || '—',
         Adres: profile?.street || '—',
         Postcode: profile?.postalCode || '—',
         Gemeente: profile?.city || '—',
@@ -624,6 +605,7 @@ export function AdminPanel() {
         'Bedrijf / Organisatie': profile?.companyName || '—',
         'BTW-nummer': profile?.vatNumber || 'Nog aan te vullen',
         'E-mailadres': profile?.email || '—',
+        'Telefoonnummer': profile?.phone || '—',
         'Bedrag (EUR)': lot.currentBid,
         'Aantal biedingen': lot.bidCount,
       };
@@ -736,7 +718,7 @@ export function AdminPanel() {
               { id: 'overview', label: `Inschrijvingen & Kopers (${allKnownBidderNumbers.length})` },
               { id: 'inventory', label: `Kunstwerken (${artworks.length})` },
               { id: 'billing', label: `Facturatie & BTW` },
-              { id: 'import', label: 'Catalogus PDF & Grondplan' },
+              { id: 'import', label: 'Catalogus PDF' },
               { id: 'qrcodes', label: `QR-bordjes (${artworks.length})` },
               { id: 'ledger', label: `Biedgeschiedenis (${bids.length})` },
             ] as const
@@ -1322,6 +1304,119 @@ export function AdminPanel() {
                 </div>
               </div>
             </div>
+
+            {/* Live activiteit: laatste inschrijvingen & laatste biedingen */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="border border-[#E5E5E5] bg-white rounded-2xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-3">
+                  <h3 className="font-display text-lg font-bold text-[#19706D]">
+                    Laatste inschrijvingen ({allKnownBidderNumbers.length})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('overview')}
+                    className="text-xs font-bold text-[#3C7F90] hover:text-[#19706D] cursor-pointer"
+                  >
+                    Alle bekijken
+                  </button>
+                </div>
+                {allKnownBidderNumbers.length === 0 ? (
+                  <p className="p-5 text-xs text-[#5D6C7B]">
+                    Nog geen bezoekers ingeschreven. Zodra iemand zich aanmeldt verschijnt de naam hier meteen.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#E5E5E5]">
+                    {allKnownBidderNumbers
+                      .map((num) => {
+                        const profile = billingByBidderNumber.get(num);
+                        const summary = bidders.find(
+                          (b) => b.bidderNumber.toLowerCase() === num.toLowerCase()
+                        );
+                        return {
+                          key: num,
+                          name: profile?.name || num,
+                          email: profile?.email || '',
+                          phone: profile?.phone || '',
+                          registeredAt:
+                            profile?.registeredAt || summary?.registeredAt || '',
+                        };
+                      })
+                      .sort(
+                        (a, b) =>
+                          new Date(b.registeredAt || 0).getTime() -
+                          new Date(a.registeredAt || 0).getTime()
+                      )
+                      .slice(0, 6)
+                      .map((item) => (
+                        <div
+                          key={item.key}
+                          className="px-5 py-3 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#363E49] truncate">
+                              {item.name}
+                            </p>
+                            {(item.email || item.phone) && (
+                              <p className="text-[#5D6C7B] truncate">
+                                {[item.email, item.phone].filter(Boolean).join(' · ')}
+                              </p>
+                            )}
+                          </div>
+                          <span className="font-mono text-[11px] text-[#5D6C7B] tabular-nums shrink-0">
+                            {item.registeredAt ? formatTimeShort(item.registeredAt) : '—'}
+                          </span>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="border border-[#E5E5E5] bg-white rounded-2xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-3">
+                  <h3 className="font-display text-lg font-bold text-[#19706D]">
+                    Laatste biedingen ({bids.length})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('ledger')}
+                    className="text-xs font-bold text-[#3C7F90] hover:text-[#19706D] cursor-pointer"
+                  >
+                    Alle bekijken
+                  </button>
+                </div>
+                {bids.length === 0 ? (
+                  <p className="p-5 text-xs text-[#5D6C7B]">
+                    Nog geen biedingen binnengekomen. Elk bod verschijnt hier rechtstreeks.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#E5E5E5]">
+                    {bids.slice(0, 6).map((bid) => (
+                      <div
+                        key={bid.id}
+                        className="px-5 py-3 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-[#363E49] truncate">
+                            {bid.bidderNumber}
+                          </p>
+                          <p className="text-[#5D6C7B] truncate">
+                            {formatLotNumber(bid.lotNumber)} · {bid.artworkTitle}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="font-mono font-bold text-[#1E5941] tabular-nums">
+                            {formatEuro(bid.amount)}
+                          </p>
+                          <p className="font-mono text-[10px] text-[#5D6C7B] tabular-nums">
+                            {formatTimeShort(bid.createdAt)} · {formatBidSourceLabel(bid.source)}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -1439,9 +1534,10 @@ export function AdminPanel() {
                       companyName: '',
                       vatNumber: '',
                       email: '',
+                      phone: '',
                       street: '',
-                      postalCode: '3000',
-                      city: 'Leuven',
+                      postalCode: '',
+                      city: '',
                       country: 'België',
                       registeredAt: new Date().toISOString(),
                     };
@@ -1482,6 +1578,12 @@ export function AdminPanel() {
                                 </span>
                                 <span>·</span>
                                 <span>{profile.email || 'Geen e-mail'}</span>
+                                {profile.phone && (
+                                  <>
+                                    <span>·</span>
+                                    <span>{profile.phone}</span>
+                                  </>
+                                )}
                                 {profile.street && (
                                   <>
                                     <span>·</span>
@@ -1667,9 +1769,10 @@ export function AdminPanel() {
                           companyName: '',
                           vatNumber: '',
                           email: '',
+                          phone: '',
                           street: '',
-                          postalCode: '3000',
-                          city: 'Leuven',
+                          postalCode: '',
+                          city: '',
                           country: 'België',
                           registeredAt: new Date().toISOString(),
                         };
@@ -1726,6 +1829,7 @@ export function AdminPanel() {
                                   {profile.vatNumber || 'BTW ontbreekt'}
                                 </span>
                                 {profile.email ? ` · ${profile.email}` : ''}
+                                {profile.phone ? ` · ${profile.phone}` : ''}
                               </p>
                               {profile.street && (
                                 <p className="text-[11px] text-[#5D6C7B]">
@@ -1785,7 +1889,7 @@ export function AdminPanel() {
                 <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-xs uppercase tracking-wider text-[#5D6C7B]">
                   <th className="py-3 px-4 font-bold">Lot</th>
                   <th className="py-3 px-4 font-bold">Kunstwerk</th>
-                  <th className="py-3 px-4 font-bold">Zaal M Leuven</th>
+                  <th className="py-3 px-4 font-bold">Zaal</th>
                   <th className="py-3 px-4 font-bold">Startbod</th>
                   <th className="py-3 px-4 font-bold">Hoogste bod</th>
                   <th className="py-3 px-4 font-bold">Bieder</th>
@@ -1909,9 +2013,10 @@ export function AdminPanel() {
                           companyName: '',
                           vatNumber: '',
                           email: '',
+                          phone: '',
                           street: '',
-                          postalCode: '3000',
-                          city: 'Leuven',
+                          postalCode: '',
+                          city: '',
                           country: 'België',
                           registeredAt: new Date().toISOString(),
                         };
@@ -1930,6 +2035,7 @@ export function AdminPanel() {
                               <p className="text-xs text-[#5D6C7B]">
                                 {profile.companyName ? `${profile.name} · ` : ''}
                                 {profile.email || 'Geen e-mail'}
+                                {profile.phone ? ` · ${profile.phone}` : ''}
                               </p>
                             </td>
                             <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#363E49] tabular-nums whitespace-nowrap">
@@ -2096,9 +2202,9 @@ export function AdminPanel() {
           </div>
         )}
 
-        {/* TAB 3: CATALOGUS PDF & GRONDPLAN IMPORT */}
+        {/* TAB 3: CATALOGUS PDF IMPORT */}
         {activeTab === 'import' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          <div className="max-w-3xl">
             <div className="border border-[#E5E5E5] rounded-2xl bg-white p-6 space-y-5">
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
@@ -2147,49 +2253,6 @@ export function AdminPanel() {
                 </div>
               )}
             </div>
-
-            <div className="border border-[#E5E5E5] rounded-2xl bg-white p-6 space-y-5">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
-                  Locatieplan M Leuven
-                </p>
-                <h2 className="font-display text-2xl font-bold text-[#363E49] mt-1">
-                  Grondplan opladen
-                </h2>
-                <p className="text-sm text-[#5D6C7B] mt-2 leading-relaxed">
-                  Laad het grondplan van M Leuven (PNG, JPG of WEBP) op. Bezoekers zien dit samen met het interactieve L-vormige schema (Antichambre Deel 1 &amp; 2 en het Forum als stille veiling &amp; bieddesk).
-                </p>
-              </div>
-
-              <label className="block border-2 border-dashed border-[#E5E5E5] hover:border-[#19706D] rounded-xl p-8 text-center cursor-pointer transition-colors bg-[#F7F7F7]">
-                <ImagePlus className="w-8 h-8 text-[#19706D] mx-auto mb-3" aria-hidden="true" />
-                <span className="block text-sm font-bold text-[#363E49]">
-                  {uploadingFloorplan
-                    ? 'Grondplan wordt opgeslagen...'
-                    : 'Kies grondplanafbeelding (PNG, JPG, WEBP)'}
-                </span>
-                <span className="block text-xs text-[#5D6C7B] mt-1">
-                  {auctionState?.floorplanImageUrl
-                    ? 'Er is momenteel een eigen grondplan actief.'
-                    : 'Standaard L-vormig zaalschema actief.'}
-                </span>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  disabled={uploadingFloorplan}
-                  onChange={(e) => void handleFloorplanUpload(e)}
-                  className="sr-only"
-                />
-              </label>
-
-              {auctionState?.floorplanImageUrl && (
-                <img
-                  src={auctionState.floorplanImageUrl}
-                  alt="Voorvertoning grondplan M Leuven"
-                  className="w-full max-h-48 object-contain rounded-xl border border-[#E5E5E5] bg-[#F7F7F7]"
-                />
-              )}
-            </div>
           </div>
         )}
 
@@ -2199,7 +2262,7 @@ export function AdminPanel() {
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E5E5] pb-4 no-print">
               <div>
                 <h2 className="font-display text-2xl font-bold text-[#19706D]">
-                  QR-bordjes voor M Leuven
+                  QR-bordjes voor de tentoonstelling
                 </h2>
                 <p className="text-xs text-[#5D6C7B] mt-0.5">
                   Elke QR-code verwijst bezoekers rechtstreeks naar het juiste kunstwerk (met startprijs en favorietenknop).
@@ -2239,10 +2302,10 @@ export function AdminPanel() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[#19706D]">
                   <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Eigen domeinnaam voor QR-codes (zonder .vercel.app)</span>
+                  <span>Eigen domeinnaam voor QR-codes (zonder .netlify.app)</span>
                 </div>
                 <p className="text-xs text-[#5D6C7B] mt-1">
-                  Vul hier het eigen domein van Leuven 2030 in (bv. <span className="font-mono text-[#363E49]">https://artforclimate.leuven2030.be</span>) nadat je dit in Vercel hebt gekoppeld via <strong>Project Settings → Domains</strong>.
+                  Vul hier het eigen domein van Leuven 2030 in (bv. <span className="font-mono text-[#363E49]">https://artforclimate.leuven2030.be</span>) nadat je dit in Netlify hebt gekoppeld via <strong>Domain management</strong>.
                 </p>
                 <input
                   type="text"
@@ -2446,7 +2509,7 @@ export function AdminPanel() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-[#363E49] mb-1">
-                    Zaal in M Leuven
+                    Zaal
                   </label>
                   <select
                     value={formState.galleryRoom}
@@ -2610,6 +2673,21 @@ export function AdminPanel() {
                     className="w-full min-h-[40px] px-3 py-2 rounded-[10px] text-sm border border-[#E5E5E5]"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#363E49] mb-1">
+                  Telefoonnummer
+                </label>
+                <input
+                  type="tel"
+                  value={editingBilling.phone ?? ''}
+                  onChange={(e) =>
+                    setEditingBilling({ ...editingBilling, phone: e.target.value })
+                  }
+                  placeholder="bv. +32 470 12 34 56"
+                  className="w-full min-h-[40px] px-3 py-2 rounded-[10px] text-sm border border-[#E5E5E5]"
+                />
               </div>
 
               <div>

@@ -12,6 +12,7 @@ interface QrCodeCardProps {
 
 function isPreviewHostname(hostname: string): boolean {
   return (
+    hostname.endsWith('.netlify.app') ||
     hostname.endsWith('.vercel.app') ||
     hostname.endsWith('.run.app') ||
     hostname === 'localhost' ||
