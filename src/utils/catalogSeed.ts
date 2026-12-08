@@ -90,9 +90,13 @@ export function buildInitialSeedSnapshot(): AuctionSnapshot {
       'Welkom in M Leuven. Ontdek alle kunstwerken gemixed in Antichambre Deel 1 en 2, bewaar je favorieten en bied op 16 december live in het Forum ten voordele van het Leuvens Klimaatfonds.',
     catalogPdfName: 'LEUVEN2030_catalogus_kunstveiling_v12.pdf',
     floorplanImageUrl: null,
-    publicBaseUrl:
-      (typeof import.meta !== 'undefined' && import.meta.env?.VITE_PUBLIC_SITE_URL?.trim().replace(/\/+$/, '')) ||
-      null,
+    publicBaseUrl: (() => {
+      const raw =
+        typeof import.meta !== 'undefined'
+          ? import.meta.env?.VITE_PUBLIC_SITE_URL?.trim().replace(/\/+$/, '') || ''
+          : '';
+      return raw && !/\s/.test(raw) && raw.includes('.') ? raw : null;
+    })(),
     updatedAt: nowIso,
   };
 

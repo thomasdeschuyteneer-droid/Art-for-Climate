@@ -823,7 +823,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           );
         }
         throw new Error(
-          'Aanmelden is niet mogelijk op deze statische deellink omdat hier geen live veilingserver draait. Open de actieve live app-omgeving of publiceer via Deploy.'
+          'Supabase is nog niet gekoppeld (VITE_SUPABASE_ANON_KEY ontbreekt in Secrets) en op deze statische deellink draait geen lokale server. Voeg VITE_SUPABASE_ANON_KEY toe bij Secrets.'
         );
       }
 

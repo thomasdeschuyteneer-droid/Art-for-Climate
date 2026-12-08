@@ -63,20 +63,21 @@ function AdminAuthForm({ targetLabel = 'Beheer', onSuccess }: AdminAuthFormProps
           {serverReachable ? (
             <>
               <p>
-                De beheerderslogin is nog niet ingesteld op deze server.
+                Supabase is op deze omgeving nog niet gekoppeld.
               </p>
               <p className="font-normal text-[#363E49]">
-                Voeg <span className="font-mono">ADMIN_USERNAME</span> en{' '}
-                <span className="font-mono">ADMIN_PASSWORD</span> toe bij <strong>Secrets</strong> en herlaad de pagina.
+                Voeg <span className="font-mono">VITE_SUPABASE_URL</span> en{' '}
+                <span className="font-mono">VITE_SUPABASE_ANON_KEY</span> (uit Supabase → Project Settings → API) toe bij <strong>Secrets</strong> en herlaad de pagina.
               </p>
             </>
           ) : (
             <>
               <p>
-                Alleen voorbeeldweergave (geen live server op deze statische deellink).
+                Supabase-sleutel ontbreekt op deze deellink.
               </p>
               <p className="font-normal text-[#363E49]">
-                Op deze statische deellink draait geen server voor beheerderstoegang. Open de actieve live app-omgeving of koppel een Supabase-project via Secrets.
+                Voeg <span className="font-mono">VITE_SUPABASE_URL</span> en{' '}
+                <span className="font-mono">VITE_SUPABASE_ANON_KEY</span> toe bij <strong>Secrets</strong> (of bij Environment Variables op Vercel) zodat het aanmelden rechtstreeks via Supabase werkt.
               </p>
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 {activeLiveUrl && (

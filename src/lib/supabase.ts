@@ -11,7 +11,23 @@ import type {
 } from '../types/auction';
 
 const DEFAULT_SUPABASE_URL = 'https://qntcbrwivyfbhefjjrnq.supabase.co';
-const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || DEFAULT_SUPABASE_URL).trim();
+
+function normalizeSupabaseUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return DEFAULT_SUPABASE_URL;
+  if (/^https?:\/\/[a-z0-9-]+\.supabase\.co$/i.test(trimmed)) {
+    return trimmed;
+  }
+  const refMatch = trimmed.match(
+    /supabase\.com\/(?:dashboard\/project\/)?([a-z0-9]{15,30})/i
+  );
+  if (refMatch?.[1]) {
+    return `https://${refMatch[1]}.supabase.co`;
+  }
+  return trimmed;
+}
+
+const supabaseUrl = normalizeSupabaseUrl(import.meta.env.VITE_SUPABASE_URL || '');
 const supabaseAnonKey = (
   import.meta.env.VITE_SUPABASE_ANON_KEY ||
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
