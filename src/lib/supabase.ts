@@ -199,6 +199,13 @@ export function mapAuctionStateRow(row: AuctionStateRow): AuctionState {
 }
 
 export function mapBidRow(row: BidRow): Bid {
+  const source: Bid['source'] =
+    row.source === 'floor' ||
+    row.source === 'desk' ||
+    row.source === 'visitor' ||
+    row.source === 'qr'
+      ? row.source
+      : 'visitor';
   return {
     id: row.id,
     artworkId: row.artwork_id,
@@ -206,7 +213,7 @@ export function mapBidRow(row: BidRow): Bid {
     artworkTitle: row.artwork_title ?? '',
     bidderNumber: row.bidder_number,
     amount: Number(row.amount),
-    source: row.source === 'floor' ? 'floor' : 'qr',
+    source,
     createdAt: row.created_at,
   };
 }

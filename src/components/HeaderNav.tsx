@@ -1,13 +1,11 @@
-import { Heart, LogOut } from 'lucide-react';
+import { Heart, LogOut, UserCheck } from 'lucide-react';
 
 export type AppRoute =
   | { view: 'home' }
   | { view: 'gallery' }
   | { view: 'favorites' }
   | { view: 'artwork'; artworkId: string }
-  | { view: 'live' }
   | { view: 'floorplan' }
-  | { view: 'auctioneer' }
   | { view: 'admin' };
 
 interface HeaderNavProps {
@@ -16,7 +14,8 @@ interface HeaderNavProps {
   isAdmin: boolean;
   onLogoutAdmin: () => void;
   favoritesCount: number;
-  isLiveActive: boolean;
+  currentBidderName: string | null;
+  onOpenBidderModal: () => void;
 }
 
 export function HeaderNav({
@@ -25,19 +24,18 @@ export function HeaderNav({
   isAdmin,
   onLogoutAdmin,
   favoritesCount,
-  isLiveActive,
+  currentBidderName,
+  onOpenBidderModal,
 }: HeaderNavProps) {
   const publicNavItems: Array<{ label: string; view: AppRoute['view']; href: string; target: AppRoute }> = [
     { label: 'Startpagina', view: 'home', href: '/', target: { view: 'home' } },
     { label: 'Kunstwerken', view: 'gallery', href: '/kunstwerken', target: { view: 'gallery' } },
     { label: 'Favorieten', view: 'favorites', href: '/favorieten', target: { view: 'favorites' } },
-    { label: 'Live veiling', view: 'live', href: '/live', target: { view: 'live' } },
     { label: 'M Leuven', view: 'floorplan', href: '/grondplan', target: { view: 'floorplan' } },
   ];
 
   const adminNavItems: Array<{ label: string; view: AppRoute['view']; href: string; target: AppRoute }> = [
-    { label: 'Veilingmeester', view: 'auctioneer', href: '/veilingmeester', target: { view: 'auctioneer' } },
-    { label: 'Beheer', view: 'admin', href: '/beheer', target: { view: 'admin' } },
+    { label: 'Beheer & Bieddesk', view: 'admin', href: '/beheer', target: { view: 'admin' } },
   ];
 
   const navItems = isAdmin ? [...publicNavItems, ...adminNavItems] : publicNavItems;
@@ -64,7 +62,7 @@ export function HeaderNav({
           </span>
         </a>
 
-        {/* Zone 2: Rustige Nederlandstalige navigatie (Beheer & Veilingmeester verborgen voor bezoekers) */}
+        {/* Zone 2: Rustige Nederlandstalige navigatie voor de stille veiling */}
         <nav
           aria-label="Hoofdnavigatie"
           className="hidden lg:flex items-center gap-6 text-[15px] font-semibold text-[#363E49]"
@@ -93,12 +91,6 @@ export function HeaderNav({
                     aria-hidden="true"
                   />
                 )}
-                {item.view === 'live' && isLiveActive && (
-                  <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
-                  </span>
-                )}
                 <span>{item.label}</span>
                 {item.view === 'favorites' && favoritesCount > 0 && (
                   <span className="font-mono text-xs font-bold text-[#923636] tabular-nums">
@@ -110,14 +102,21 @@ export function HeaderNav({
           })}
         </nav>
 
-        {/* Zone 3: Collectie bekijken & optioneel beheerdersafmelding */}
+        {/* Zone 3: Naam bieder / Inschrijven om te bieden */}
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={() => onNavigate({ view: 'gallery' })}
-            className="min-h-[42px] px-5 py-2 text-sm font-bold rounded-[12px] bg-[#3C7F90] text-white hover:bg-[#19706D] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#19706D]"
+            onClick={onOpenBidderModal}
+            className={`min-h-[42px] px-4 sm:px-5 py-2 text-xs sm:text-sm font-bold rounded-[12px] transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2 cursor-pointer max-w-[200px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#19706D] ${
+              currentBidderName
+                ? 'bg-[#F0F3E1] text-[#1E5941] border border-[#B4C232] hover:bg-[#DEE9EC]'
+                : 'bg-[#3C7F90] text-white hover:bg-[#19706D]'
+            }`}
           >
-            Bekijk collectie
+            {currentBidderName && <UserCheck className="w-4 h-4 shrink-0" aria-hidden="true" />}
+            <span className="truncate">
+              {currentBidderName || 'Inschrijven om te bieden'}
+            </span>
           </button>
 
           {isAdmin && (

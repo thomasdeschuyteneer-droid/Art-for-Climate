@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Heart, MapPin, Trash2 } from 'lucide-react';
+import { ArrowRight, Award, Heart, MapPin, Trash2 } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
 import {
   M_LEUVEN_ROOMS,
@@ -12,12 +12,14 @@ import type { AppRoute } from './HeaderNav';
 
 interface FavoritesViewProps {
   onNavigate: (next: AppRoute) => void;
+  onOpenBidderModal?: () => void;
 }
 
-export function FavoritesView({ onNavigate }: FavoritesViewProps) {
+export function FavoritesView({ onNavigate, onOpenBidderModal }: FavoritesViewProps) {
   const {
     artworks,
     favoriteIds,
+    currentBidderName,
     clearFavorites,
   } = useAuction();
   const [roomFilter, setRoomFilter] = useState<string>('Alle zalen');
@@ -26,6 +28,19 @@ export function FavoritesView({ onNavigate }: FavoritesViewProps) {
     const idSet = new Set(favoriteIds);
     return artworks.filter((lot) => idSet.has(lot.id));
   }, [artworks, favoriteIds]);
+
+  const leadingArtworks = useMemo(() => {
+    if (!currentBidderName) return [];
+    const lower = currentBidderName.toLowerCase();
+    return artworks.filter(
+      (lot) => lot.currentBid > 0 && (lot.highestBidderNumber || '').toLowerCase() === lower
+    );
+  }, [artworks, currentBidderName]);
+
+  const leadingTotal = useMemo(
+    () => leadingArtworks.reduce((sum, lot) => sum + lot.currentBid, 0),
+    [leadingArtworks]
+  );
 
   const visibleFavorites = useMemo(() => {
     if (roomFilter === 'Alle zalen') return favoriteArtworks;
@@ -66,6 +81,43 @@ export function FavoritesView({ onNavigate }: FavoritesViewProps) {
             )}
           </div>
         </div>
+
+        {/* Beknopt overzicht van eigen hoogste biedingen indien ingeschreven */}
+        {currentBidderName ? (
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#F0F3E1]/80 border border-[#B4C232]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="px-3.5 py-1.5 rounded-xl bg-[#1E5941] text-white text-sm font-bold shrink-0">
+                {currentBidderName}
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#1E5941] flex items-center gap-1.5">
+                  <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {leadingArtworks.length === 0
+                      ? 'Je hebt nog geen hoogste bod in de stille veiling.'
+                      : `Momenteel hoogste bod op ${leadingArtworks.length} ${
+                          leadingArtworks.length === 1 ? 'kunstwerk' : 'kunstwerken'
+                        } (${formatEuro(leadingTotal)})`}
+                  </span>
+                </p>
+                {leadingArtworks.length > 0 && (
+                  <p className="text-xs text-[#363E49] mt-0.5 font-mono">
+                    {leadingArtworks.map((l) => formatLotNumber(l.lotNumber)).join(' · ')}
+                  </p>
+                )}
+              </div>
+            </div>
+            {onOpenBidderModal && (
+              <button
+                type="button"
+                onClick={onOpenBidderModal}
+                className="min-h-[38px] px-4 py-1.5 rounded-[10px] bg-white border border-[#E5E5E5] hover:border-[#19706D] text-xs font-bold text-[#19706D] cursor-pointer self-start sm:self-auto"
+              >
+                Naam wijzigen
+              </button>
+            )}
+          </div>
+        ) : null}
 
         {favoriteArtworks.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -132,74 +184,85 @@ export function FavoritesView({ onNavigate }: FavoritesViewProps) {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
-            {visibleFavorites.map((artwork) => (
-              <article
-                key={artwork.id}
-                className="flex flex-col border border-[#E5E5E5] rounded-2xl bg-white overflow-hidden transition-colors hover:border-[#19706D]"
-              >
-                <button
-                  type="button"
-                  onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
-                  className="aspect-[4/3] w-full overflow-hidden border-b border-[#E5E5E5] cursor-pointer group text-left bg-[#F7F7F7]"
+            {visibleFavorites.map((artwork) => {
+              const hasBid = artwork.currentBid > 0;
+              const isLeading =
+                Boolean(currentBidderName) &&
+                hasBid &&
+                (artwork.highestBidderNumber || '').toLowerCase() === currentBidderName!.toLowerCase();
+
+              return (
+                <article
+                  key={artwork.id}
+                  className="flex flex-col border border-[#E5E5E5] rounded-2xl bg-white overflow-hidden transition-colors hover:border-[#19706D]"
                 >
-                  <ArtworkImageFrame
-                    src={artwork.imageUrl}
-                    alt={artwork.title ? `${artwork.title} door ${artwork.artist}` : artwork.artist}
-                    className="w-full h-full"
-                    imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                  />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
+                    className="aspect-[4/3] w-full overflow-hidden border-b border-[#E5E5E5] cursor-pointer group text-left bg-[#F7F7F7]"
+                  >
+                    <ArtworkImageFrame
+                      src={artwork.imageUrl}
+                      alt={artwork.title ? `${artwork.title} door ${artwork.artist}` : artwork.artist}
+                      className="w-full h-full"
+                      imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                    />
+                  </button>
 
-                <div className="p-5 flex-1 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2 text-[#5D6C7B] font-mono tabular-nums min-w-0">
-                        <span className="font-bold text-[#19706D] shrink-0">
-                          {formatLotNumber(artwork.lotNumber)}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="truncate">{artwork.galleryRoom}</span>
-                      </div>
-                      <FavoriteButton artworkId={artwork.id} lotNumber={artwork.lotNumber} />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
-                      className="mt-1.5 block text-left cursor-pointer group"
-                    >
-                      <h2 className="font-display text-xl font-bold text-[#363E49] group-hover:text-[#19706D] transition-colors leading-snug">
-                        {artwork.title || artwork.artist}
-                      </h2>
-                    </button>
-                    {artwork.title && (
-                      <p className="text-sm font-semibold text-[#5D6C7B] mt-1">
-                        {artwork.artist}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="mt-5 pt-4 border-t border-[#E5E5E5] flex items-center justify-between gap-4">
+                  <div className="p-5 flex-1 flex flex-col justify-between">
                     <div>
-                      <p className="text-[11px] uppercase tracking-wider text-[#5D6C7B]">
-                        Startprijs
-                      </p>
-                      <p className="font-mono text-lg font-bold text-[#19706D] tabular-nums">
-                        {formatEuro(artwork.startingBid)}
-                      </p>
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 text-[#5D6C7B] font-mono tabular-nums min-w-0">
+                          <span className="font-bold text-[#19706D] shrink-0">
+                            {formatLotNumber(artwork.lotNumber)}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{artwork.galleryRoom}</span>
+                        </div>
+                        <FavoriteButton artworkId={artwork.id} lotNumber={artwork.lotNumber} />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
+                        className="mt-1.5 block text-left cursor-pointer group"
+                      >
+                        <h2 className="font-display text-xl font-bold text-[#363E49] group-hover:text-[#19706D] transition-colors leading-snug">
+                          {artwork.title || artwork.artist}
+                        </h2>
+                      </button>
+                      {artwork.title && (
+                        <p className="text-sm font-semibold text-[#5D6C7B] mt-1">
+                          {artwork.artist}
+                        </p>
+                      )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
-                      className="min-h-[40px] px-4 py-2 rounded-[12px] text-xs font-bold tracking-wide bg-[#3C7F90] hover:bg-[#19706D] text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      Bekijk
-                    </button>
+                    <div className="mt-5 pt-4 border-t border-[#E5E5E5] flex items-center justify-between gap-4">
+                      <div>
+                        <p className="text-[11px] uppercase tracking-wider text-[#5D6C7B] flex items-center gap-1.5">
+                          <span>{hasBid ? 'Huidig bod' : 'Startprijs'}</span>
+                          {isLeading && (
+                            <span className="font-bold text-[#1E5941]">· Jouw bod</span>
+                          )}
+                        </p>
+                        <p className="font-mono text-lg font-bold text-[#19706D] tabular-nums">
+                          {formatEuro(hasBid ? artwork.currentBid : artwork.startingBid)}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
+                        className="min-h-[40px] px-4 py-2 rounded-[12px] text-xs font-bold tracking-wide bg-[#3C7F90] hover:bg-[#19706D] text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        Bekijk &amp; bied
+                      </button>
+                    </div>
                   </div>
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
       </section>

@@ -7,19 +7,25 @@ import {
   Edit3,
   FileText,
   FileUp,
+  Gavel,
   Globe,
   ImagePlus,
+  Lock,
+  Megaphone,
   Plus,
   Printer,
   RotateCcw,
   Search,
   Trash2,
+  Undo2,
+  Unlock,
   Users,
   X,
 } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
 import type {
   Artwork,
+  Bid,
   BidderBillingProfile,
   InvoiceVatMode,
   LotStatus,
@@ -30,13 +36,27 @@ import {
   formatLotNumber,
   formatTimeShort,
   getStatusLabel,
+  getSuggestedMinimumBid,
+  normalizePersonName,
 } from '../utils/format';
 import { QrCodeCard } from './QrCodeCard';
 import { ArtworkImageFrame } from './ArtworkImageFrame';
 import { InvoiceModal } from './InvoiceModal';
 import { ResetCatalogModal } from './ResetCatalogModal';
 
-type AdminTab = 'overview' | 'inventory' | 'billing' | 'import' | 'qrcodes' | 'ledger';
+type AdminTab = 'biddesk' | 'overview' | 'inventory' | 'billing' | 'import' | 'qrcodes' | 'ledger';
+
+function formatBidSourceLabel(source: Bid['source']): string {
+  switch (source) {
+    case 'desk':
+    case 'floor':
+      return 'Bieddesk';
+    case 'visitor':
+    case 'qr':
+    default:
+      return 'Bezoeker';
+  }
+}
 
 const EMPTY_FORM = {
   title: '',
@@ -85,11 +105,22 @@ export function AdminPanel() {
     updateBillingProfile,
     updateOrganizerSettings,
     updateAuctionState,
+    placeBid,
+    undoLastBid,
+    awardAllLeadingLots,
   } = useAuction();
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [activeTab, setActiveTab] = useState<AdminTab>('biddesk');
   const [overviewSearch, setOverviewSearch] = useState('');
   const [overviewFilter, setOverviewFilter] = useState<'all' | 'leading' | 'with_bids'>('all');
+  const [selectedDeskLotId, setSelectedDeskLotId] = useState<string>('');
+  const [deskBidderInput, setDeskBidderInput] = useState('');
+  const [deskBidderEmail, setDeskBidderEmail] = useState('');
+  const [deskBidAmount, setDeskBidAmount] = useState('');
+  const [deskSearch, setDeskSearch] = useState('');
+  const [deskFilter, setDeskFilter] = useState<'all' | 'with_bids' | 'no_bids' | 'sold'>('all');
+  const [announcementDraft, setAnnouncementDraft] = useState('');
+  const [deskSubmitting, setDeskSubmitting] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingLot, setEditingLot] = useState<Artwork | null>(null);
   const [formState, setFormState] = useState(EMPTY_FORM);
@@ -112,6 +143,18 @@ export function AdminPanel() {
   useEffect(() => {
     setPublicDomainInput(auctionState?.publicBaseUrl || '');
   }, [auctionState?.publicBaseUrl]);
+
+  useEffect(() => {
+    setAnnouncementDraft(auctionState?.announcement || '');
+  }, [auctionState?.announcement]);
+
+  useEffect(() => {
+    if (artworks.length === 0) return;
+    if (!selectedDeskLotId || !artworks.some((a) => a.id === selectedDeskLotId)) {
+      const firstOpen = artworks.find((a) => a.status === 'live') ?? artworks[0];
+      setSelectedDeskLotId(firstOpen.id);
+    }
+  }, [artworks, selectedDeskLotId]);
 
   useEffect(() => {
     void fetchBillingData();
@@ -239,6 +282,172 @@ export function AdminPanel() {
       return haystack.includes(normalizedQuery);
     });
   }, [billingByBidderNumber, lotsWithBids, normalizedQuery]);
+
+  const deskLot = useMemo(
+    () => artworks.find((a) => a.id === selectedDeskLotId) ?? artworks[0] ?? null,
+    [artworks, selectedDeskLotId]
+  );
+
+  const deskMinBid = deskLot
+    ? getSuggestedMinimumBid(deskLot.currentBid, deskLot.startingBid, deskLot.bidCount)
+    : 0;
+
+  useEffect(() => {
+    if (!deskLot) return;
+    setDeskBidAmount(String(deskMinBid));
+  }, [deskLot?.id, deskMinBid]);
+
+  const filteredDeskArtworks = useMemo(() => {
+    const q = deskSearch.trim().toLowerCase();
+    return artworks.filter((lot) => {
+      if (deskFilter === 'with_bids' && lot.currentBid <= 0) return false;
+      if (deskFilter === 'no_bids' && lot.currentBid > 0) return false;
+      if (deskFilter === 'sold' && lot.status !== 'sold') return false;
+      if (!q) return true;
+      const profile = lot.highestBidderNumber
+        ? billingByBidderNumber.get(lot.highestBidderNumber)
+        : undefined;
+      return (
+        formatLotNumber(lot.lotNumber).toLowerCase().includes(q) ||
+        lot.title.toLowerCase().includes(q) ||
+        lot.artist.toLowerCase().includes(q) ||
+        (lot.highestBidderNumber || '').toLowerCase().includes(q) ||
+        (profile?.name || '').toLowerCase().includes(q)
+      );
+    });
+  }, [artworks, billingByBidderNumber, deskFilter, deskSearch]);
+
+  const liveLeadingLotsCount = useMemo(
+    () => artworks.filter((a) => a.status === 'live' && a.currentBid > 0 && a.highestBidderNumber).length,
+    [artworks]
+  );
+
+  const soldLotsCount = useMemo(
+    () => artworks.filter((a) => a.status === 'sold').length,
+    [artworks]
+  );
+
+  const normalizedDeskBidderInput = normalizePersonName(deskBidderInput);
+  const matchedKnownBidder = normalizedDeskBidderInput
+    ? allKnownBidderNumbers.find(
+        (n) => n.toLowerCase() === normalizedDeskBidderInput.toLowerCase()
+      )
+    : undefined;
+  const canonicalDeskBidder = matchedKnownBidder ?? normalizedDeskBidderInput;
+  const existingDeskProfile = canonicalDeskBidder
+    ? billingByBidderNumber.get(canonicalDeskBidder)
+    : undefined;
+
+  const handleDeskSubmitBid = async (amountOverride?: number) => {
+    if (!deskLot) return;
+    setMessage(null);
+
+    const parsedName = normalizePersonName(deskBidderInput);
+    if (!parsedName) {
+      setMessage('Vul de naam van de persoon in voor de Bieddesk (bv. Jan Peeters).');
+      return;
+    }
+
+    const canonicalBidder =
+      allKnownBidderNumbers.find((n) => n.toLowerCase() === parsedName.toLowerCase()) ??
+      parsedName;
+
+    const numericAmount = amountOverride ?? Number(deskBidAmount);
+    if (!Number.isFinite(numericAmount) || numericAmount < deskMinBid) {
+      setMessage(`Het minimumbod voor ${formatLotNumber(deskLot.lotNumber)} bedraagt ${formatEuro(deskMinBid)}.`);
+      return;
+    }
+
+    setDeskSubmitting(true);
+    try {
+      await placeBid({
+        artworkId: deskLot.id,
+        amount: numericAmount,
+        bidderNumber: canonicalBidder,
+        source: 'desk',
+      });
+
+      const trimmedEmail = deskBidderEmail.trim();
+      if (trimmedEmail && !existingDeskProfile?.email) {
+        try {
+          await updateBillingProfile(canonicalBidder, {
+            bidderNumber: canonicalBidder,
+            name: canonicalBidder,
+            email: trimmedEmail,
+          });
+        } catch {
+          // E-mailadres blijft optioneel bij snel bieddesk-gebruik
+        }
+      }
+
+      setDeskBidderEmail('');
+      setMessage(
+        `Bod van ${formatEuro(numericAmount)} geregistreerd voor ${formatLotNumber(deskLot.lotNumber)} op naam van ${canonicalBidder} via de Bieddesk.`
+      );
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Bod via Bieddesk registreren mislukt.');
+    } finally {
+      setDeskSubmitting(false);
+    }
+  };
+
+  const handleDeskUndoBid = async () => {
+    if (!deskLot) return;
+    setDeskSubmitting(true);
+    setMessage(null);
+    try {
+      const updated = await undoLastBid(deskLot.id);
+      setMessage(
+        `Laatste bod op ${formatLotNumber(deskLot.lotNumber)} ongedaan gemaakt.${
+          updated.currentBid > 0
+            ? ` Huidig bod opnieuw ${formatEuro(updated.currentBid)} (${updated.highestBidderNumber}).`
+            : ' Kunstwerk staat terug op de startprijs.'
+        }`
+      );
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Laatste bod ongedaan maken mislukt.');
+    } finally {
+      setDeskSubmitting(false);
+    }
+  };
+
+  const handleAwardAllLeading = async () => {
+    setDeskSubmitting(true);
+    setMessage(null);
+    try {
+      const count = await awardAllLeadingLots();
+      setMessage(
+        count > 0
+          ? `${count} ${count === 1 ? 'kunstwerk' : 'kunstwerken'} met een hoogste bod definitief toegewezen aan de kopers.`
+          : 'Er stonden geen open werken met een hoogste bod klaar om toe te wijzen.'
+      );
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Toewijzen mislukt.');
+    } finally {
+      setDeskSubmitting(false);
+    }
+  };
+
+  const handleToggleAuctionClosed = async () => {
+    const nextClosed = !Boolean(auctionState?.auctionClosed);
+    setDeskSubmitting(true);
+    setMessage(null);
+    try {
+      await updateAuctionState({
+        auctionClosed: nextClosed,
+        isLiveSessionActive: !nextClosed,
+      });
+      setMessage(
+        nextClosed
+          ? 'Stille veiling afgesloten. Bezoekers kunnen nu geen nieuwe biedingen meer uitbrengen.'
+          : 'Stille veiling opnieuw geopend voor biedingen van bezoekers.'
+      );
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Status wijzigen mislukt.');
+    } finally {
+      setDeskSubmitting(false);
+    }
+  };
 
   const openCreateModal = () => {
     setEditingLot(null);
@@ -379,9 +588,9 @@ export function AdminPanel() {
       Tijdstip: formatTimeShort(b.createdAt),
       Lot: formatLotNumber(b.lotNumber),
       Kunstwerk: b.artworkTitle,
-      Biednummer: b.bidderNumber,
+      'Naam bieder': b.bidderNumber,
       'Bedrag (EUR)': b.amount,
-      Kanaal: b.source === 'floor' ? 'Zaal M Leuven' : 'QR-sokkel M Leuven',
+      Kanaal: formatBidSourceLabel(b.source),
     }));
 
     const billingRows = allKnownBidderNumbers.map((num) => {
@@ -389,9 +598,8 @@ export function AdminPanel() {
       const won = wonLotsByBidder.get(num) ?? [];
       const total = won.reduce((sum, l) => sum + l.currentBid, 0);
       return {
-        Biednummer: num,
+        'Naam bieder': profile?.name || num,
         'Bedrijfsnaam / Organisatie': profile?.companyName || '—',
-        Contactpersoon: profile?.name || '—',
         'BTW-nummer': profile?.vatNumber || 'Nog aan te vullen',
         'E-mailadres': profile?.email || '—',
         Adres: profile?.street || '—',
@@ -412,8 +620,7 @@ export function AdminPanel() {
         Kunstwerk: lot.title || lot.artist,
         Kunstenaar: lot.artist,
         Status: lot.status === 'sold' ? 'Verkocht / Toegewezen' : 'Huidig hoogste bod',
-        'Koper / Biednummer': lot.highestBidderNumber || '—',
-        'Naam koper': profile?.name || '—',
+        Koper: profile?.name || lot.highestBidderNumber || '—',
         'Bedrijf / Organisatie': profile?.companyName || '—',
         'BTW-nummer': profile?.vatNumber || 'Nog aan te vullen',
         'E-mailadres': profile?.email || '—',
@@ -469,7 +676,7 @@ export function AdminPanel() {
     setMessage(null);
     try {
       await updateBillingProfile(editingBilling.bidderNumber, editingBilling);
-      setMessage(`Facturatiegegevens en btw-nummer voor bieder ${editingBilling.bidderNumber} bijgewerkt.`);
+      setMessage(`Facturatiegegevens en btw-nummer voor ${editingBilling.name || editingBilling.bidderNumber} bijgewerkt.`);
       setEditingBilling(null);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Bijwerken mislukt.');
@@ -487,7 +694,7 @@ export function AdminPanel() {
               Leuven 2030 · Catalogus &amp; Organisatie
             </p>
             <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#19706D] mt-1">
-              Beheer
+              Beheer &amp; Bieddesk
             </h1>
           </div>
 
@@ -525,6 +732,7 @@ export function AdminPanel() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-6 border-t border-[#E5E5E5] overflow-x-auto">
           {(
             [
+              { id: 'biddesk', label: 'Bieddesk' },
               { id: 'overview', label: `Inschrijvingen & Kopers (${allKnownBidderNumbers.length})` },
               { id: 'inventory', label: `Kunstwerken (${artworks.length})` },
               { id: 'billing', label: `Facturatie & BTW` },
@@ -538,7 +746,9 @@ export function AdminPanel() {
               type="button"
               onClick={() => {
                 setActiveTab(tab.id);
-                if (tab.id === 'billing' || tab.id === 'overview') void fetchBillingData();
+                if (tab.id === 'biddesk' || tab.id === 'billing' || tab.id === 'overview') {
+                  void fetchBillingData();
+                }
               }}
               className={`min-h-[48px] py-3 text-sm font-bold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === tab.id
@@ -567,7 +777,555 @@ export function AdminPanel() {
           </div>
         )}
 
-        {/* TAB 0: GROOT OVERZICHT INSCHRIJVINGEN & KOPERS VAN DE KUNSTWERKEN */}
+        {/* TAB 0: BIEDDESK STILLE VEILING */}
+        {activeTab === 'biddesk' && (
+          <div className="space-y-8">
+            {/* 4 Live KPI's Stille Veiling */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="border border-[#E5E5E5] bg-white rounded-2xl p-5">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-[#5D6C7B]">
+                  Status stille veiling
+                </p>
+                <p
+                  className={`font-display text-2xl font-bold mt-1 ${
+                    auctionState?.auctionClosed ? 'text-[#923636]' : 'text-[#1E5941]'
+                  }`}
+                >
+                  {auctionState?.auctionClosed ? 'Afgesloten' : 'Geopend'}
+                </p>
+                <p className="text-xs text-[#5D6C7B] mt-1">
+                  {artworks.filter((a) => a.status === 'live').length} open loten
+                </p>
+              </div>
+              <div className="border border-[#E5E5E5] bg-white rounded-2xl p-5">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-[#5D6C7B]">
+                  Werken met bod
+                </p>
+                <p className="font-mono text-3xl font-bold text-[#19706D] tabular-nums mt-1">
+                  {lotsWithBids.length}{' '}
+                  <span className="text-base font-normal text-[#5D6C7B]">/ {artworks.length}</span>
+                </p>
+                <p className="text-xs text-[#5D6C7B] mt-1">{bids.length} totale biedingen</p>
+              </div>
+              <div className="border border-[#E5E5E5] bg-white rounded-2xl p-5">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-[#5D6C7B]">
+                  Toegewezen werken
+                </p>
+                <p className="font-mono text-3xl font-bold text-[#363E49] tabular-nums mt-1">
+                  {soldLotsCount}
+                </p>
+                <p className="text-xs text-[#5D6C7B] mt-1">
+                  {liveLeadingLotsCount} nog open met hoogste bod
+                </p>
+              </div>
+              <div className="border border-[#B4C232]/60 bg-[#F0F3E1] rounded-2xl p-5">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-[#1E5941]">
+                  Totale biedopbrengst
+                </p>
+                <p className="font-mono text-3xl font-bold text-[#1E5941] tabular-nums mt-1">
+                  {formatEuro(totalRealizedAmount)}
+                </p>
+                <p className="text-xs text-[#1E5941]/80 mt-1">Leuvens Klimaatfonds</p>
+              </div>
+            </div>
+
+            {/* Regiebalk: Openen/Afsluiten, Alle hoogste biedingen toewijzen, Melding */}
+            <div className="border border-[#E5E5E5] bg-white rounded-2xl p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
+                    Regie stille veiling
+                  </p>
+                  <h2 className="font-display text-xl font-bold text-[#363E49] mt-0.5">
+                    Biedingen openen, afsluiten &amp; toewijzen
+                  </h2>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={deskSubmitting}
+                    onClick={() => void handleToggleAuctionClosed()}
+                    className={`min-h-[42px] px-4 py-2 rounded-[12px] text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-60 ${
+                      auctionState?.auctionClosed
+                        ? 'bg-[#1E5941] hover:bg-[#19706D] text-white'
+                        : 'bg-[#923636] hover:bg-[#7A2A2A] text-white'
+                    }`}
+                  >
+                    {auctionState?.auctionClosed ? (
+                      <>
+                        <Unlock className="w-4 h-4" aria-hidden="true" />
+                        <span>Stille veiling openen</span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="w-4 h-4" aria-hidden="true" />
+                        <span>Stille veiling afsluiten</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={deskSubmitting || liveLeadingLotsCount === 0}
+                    onClick={() => void handleAwardAllLeading()}
+                    className="min-h-[42px] px-4 py-2 rounded-[12px] bg-[#19706D] hover:bg-[#1E5941] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-40"
+                  >
+                    <Award className="w-4 h-4" aria-hidden="true" />
+                    <span>Alle werken met bod toewijzen ({liveLeadingLotsCount})</span>
+                  </button>
+                </div>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setDeskSubmitting(true);
+                  setMessage(null);
+                  try {
+                    await updateAuctionState({ announcement: announcementDraft.trim() });
+                    setMessage('Aankondigingsbalk voor bezoekers bijgewerkt.');
+                  } catch (err) {
+                    setMessage(err instanceof Error ? err.message : 'Melding opslaan mislukt.');
+                  } finally {
+                    setDeskSubmitting(false);
+                  }
+                }}
+                className="pt-4 border-t border-[#E5E5E5] flex flex-col sm:flex-row sm:items-center gap-3"
+              >
+                <div className="flex items-center gap-2 text-xs font-bold text-[#19706D] shrink-0">
+                  <Megaphone className="w-4 h-4" aria-hidden="true" />
+                  <span>Melding bovenaan:</span>
+                </div>
+                <input
+                  type="text"
+                  value={announcementDraft}
+                  onChange={(e) => setAnnouncementDraft(e.target.value)}
+                  placeholder="bv. Stille veiling geopend tot 19:30 in M Leuven"
+                  className="flex-1 min-h-[40px] px-3.5 py-2 rounded-[10px] border border-[#E5E5E5] text-sm text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                />
+                <button
+                  type="submit"
+                  disabled={deskSubmitting}
+                  className="min-h-[40px] px-4 py-2 rounded-[10px] border border-[#3C7F90] text-[#3C7F90] hover:bg-[#3C7F90] hover:text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Melding bewaren
+                </button>
+              </form>
+            </div>
+
+            {/* 2-koloms Bieddesk: Links formulier + Rechts live biedbord */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              {/* Bieddesk invoer */}
+              <div className="lg:col-span-5 border border-[#E5E5E5] bg-white rounded-2xl p-5 sm:p-6 space-y-5">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-widest text-[#19706D] inline-flex items-center gap-1.5">
+                    <Gavel className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Bieddesk · Balie-invoer</span>
+                  </p>
+                  <h2 className="font-display text-2xl font-bold text-[#363E49] mt-0.5">
+                    Bod namens bezoeker registreren
+                  </h2>
+                </div>
+
+                <div>
+                  <label htmlFor="desk-lot-select" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                    Kunstwerk selecteren
+                  </label>
+                  <select
+                    id="desk-lot-select"
+                    value={deskLot?.id ?? ''}
+                    onChange={(e) => setSelectedDeskLotId(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 rounded-[12px] border border-[#E5E5E5] bg-white text-sm font-semibold text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                  >
+                    {artworks.map((lot) => (
+                      <option key={lot.id} value={lot.id}>
+                        {formatLotNumber(lot.lotNumber)} · {lot.title || lot.artist} (
+                        {lot.currentBid > 0
+                          ? `Bod ${formatEuro(lot.currentBid)}`
+                          : `Start ${formatEuro(lot.startingBid)}`}
+                        )
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {deskLot && (
+                  <>
+                    <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-center gap-4">
+                      <ArtworkImageFrame
+                        src={deskLot.imageUrl}
+                        alt={deskLot.title || deskLot.artist}
+                        className="w-16 h-16 rounded-lg border border-[#E5E5E5] shrink-0 bg-white"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-mono text-xs font-bold text-[#19706D] tabular-nums">
+                          {formatLotNumber(deskLot.lotNumber)} · {deskLot.galleryRoom}
+                        </p>
+                        <p className="font-display text-base font-bold text-[#363E49] truncate">
+                          {deskLot.title || deskLot.artist}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
+                          <span className="font-mono font-bold text-[#1E5941] tabular-nums">
+                            {deskLot.currentBid > 0
+                              ? `Huidig bod: ${formatEuro(deskLot.currentBid)}`
+                              : `Startprijs: ${formatEuro(deskLot.startingBid)}`}
+                          </span>
+                          {deskLot.highestBidderNumber && (
+                            <span className="font-semibold text-[#363E49]">
+                              Hoogste bieder: {deskLot.highestBidderNumber}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Snelle lotstatus */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#5D6C7B]">Lotstatus:</span>
+                      <div className="inline-flex rounded-[10px] border border-[#E5E5E5] bg-[#F7F7F7] p-1 gap-1">
+                        {(
+                          [
+                            { value: 'live', label: 'Open' },
+                            { value: 'sold', label: 'Toegewezen' },
+                            { value: 'passed', label: 'Afgesloten' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => void updateArtwork(deskLot.id, { status: opt.value })}
+                            className={`px-3 py-1 rounded-[8px] text-xs font-bold transition-colors cursor-pointer ${
+                              deskLot.status === opt.value
+                                ? 'bg-[#19706D] text-white'
+                                : 'text-[#5D6C7B] hover:text-[#363E49]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Bieder invoeren */}
+                    <div className="space-y-3 pt-2 border-t border-[#E5E5E5]">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label htmlFor="desk-bidder-select" className="block text-xs font-bold text-[#363E49] mb-1">
+                            Kies bekende persoon
+                          </label>
+                          <select
+                            id="desk-bidder-select"
+                            value={matchedKnownBidder ?? ''}
+                            onChange={(e) => {
+                              if (e.target.value) setDeskBidderInput(e.target.value);
+                            }}
+                            className="w-full min-h-[42px] px-3 py-2 rounded-[10px] border border-[#E5E5E5] bg-white text-xs font-semibold text-[#363E49]"
+                          >
+                            <option value="">Kies uit lijst ({allKnownBidderNumbers.length})</option>
+                            {allKnownBidderNumbers.map((num) => {
+                              const profile = billingByBidderNumber.get(num);
+                              return (
+                                <option key={num} value={num}>
+                                  {num}
+                                  {profile?.companyName ? ` — ${profile.companyName}` : ''}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label htmlFor="desk-bidder-number" className="block text-xs font-bold text-[#363E49] mb-1">
+                            Of typ naam van persoon *
+                          </label>
+                          <input
+                            id="desk-bidder-number"
+                            type="text"
+                            value={deskBidderInput}
+                            onChange={(e) => setDeskBidderInput(e.target.value)}
+                            placeholder="bv. Jan Peeters"
+                            className="w-full min-h-[42px] px-3 py-2 rounded-[10px] border border-[#E5E5E5] text-sm font-bold text-[#19706D] focus:outline-none focus:border-[#19706D]"
+                          />
+                        </div>
+                      </div>
+
+                      {canonicalDeskBidder && !existingDeskProfile?.email && (
+                        <div>
+                          <label htmlFor="desk-walkup-email" className="block text-xs font-bold text-[#363E49] mb-1">
+                            E-mailadres (optioneel, voor opvolging van {canonicalDeskBidder})
+                          </label>
+                          <input
+                            id="desk-walkup-email"
+                            type="email"
+                            value={deskBidderEmail}
+                            onChange={(e) => setDeskBidderEmail(e.target.value)}
+                            placeholder="jan@voorbeeld.be"
+                            className="w-full min-h-[40px] px-3 py-2 rounded-[10px] border border-[#E5E5E5] text-sm text-[#363E49]"
+                          />
+                        </div>
+                      )}
+
+                      {/* Snelknoppen */}
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#5D6C7B] mb-1.5">
+                          Snelbedrag kiezen
+                        </p>
+                        <div className="grid grid-cols-4 gap-2">
+                          {(deskLot.bidCount === 0 || deskLot.currentBid === 0
+                            ? [
+                                { label: 'Start', amount: deskLot.startingBid },
+                                { label: '+€50', amount: deskLot.startingBid + 50 },
+                                { label: '+€100', amount: deskLot.startingBid + 100 },
+                                { label: '+€250', amount: deskLot.startingBid + 250 },
+                              ]
+                            : [
+                                { label: '+€50', amount: deskLot.currentBid + 50 },
+                                { label: '+€100', amount: deskLot.currentBid + 100 },
+                                { label: '+€250', amount: deskLot.currentBid + 250 },
+                                { label: '+€500', amount: deskLot.currentBid + 500 },
+                              ]
+                          ).map((btn) => (
+                            <button
+                              key={btn.label}
+                              type="button"
+                              onClick={() => setDeskBidAmount(String(btn.amount))}
+                              className="min-h-[42px] px-2 py-1.5 rounded-[10px] border border-[#E5E5E5] hover:border-[#19706D] hover:bg-[#F0F3E1] text-center cursor-pointer"
+                            >
+                              <span className="block text-[10px] font-bold text-[#5D6C7B]">{btn.label}</span>
+                              <span className="block font-mono text-xs font-bold text-[#19706D] tabular-nums">
+                                {formatEuro(btn.amount)}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void handleDeskSubmitBid();
+                        }}
+                        className="space-y-3"
+                      >
+                        <div>
+                          <label htmlFor="desk-bid-amount" className="block text-xs font-bold text-[#363E49] mb-1">
+                            Bodbedrag (€) — minimum {formatEuro(deskMinBid)}
+                          </label>
+                          <input
+                            id="desk-bid-amount"
+                            type="number"
+                            min={deskMinBid}
+                            step={10}
+                            required
+                            value={deskBidAmount}
+                            onChange={(e) => setDeskBidAmount(e.target.value)}
+                            className="w-full min-h-[44px] px-3.5 py-2 rounded-[12px] border border-[#E5E5E5] font-mono text-base font-bold text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                          />
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row gap-2.5">
+                          <button
+                            type="submit"
+                            disabled={deskSubmitting || deskLot.status !== 'live'}
+                            className="flex-1 min-h-[46px] px-4 py-2.5 rounded-[12px] bg-[#19706D] hover:bg-[#1E5941] text-white text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                          >
+                            <Gavel className="w-4 h-4" aria-hidden="true" />
+                            <span>{deskSubmitting ? 'Registreren...' : 'Bod registreren via Bieddesk'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={deskSubmitting || deskLot.bidCount === 0}
+                            onClick={() => void handleDeskUndoBid()}
+                            title="Laatste bod ongedaan maken"
+                            className="min-h-[46px] px-3.5 py-2.5 rounded-[12px] border border-[#E5E5E5] text-[#923636] hover:border-[#923636] text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                          >
+                            <Undo2 className="w-4 h-4" aria-hidden="true" />
+                            <span>Ongedaan maken</span>
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Live Biedbord (alle kunstwerken) */}
+              <div className="lg:col-span-7 border border-[#E5E5E5] bg-white rounded-2xl overflow-hidden">
+                <div className="p-5 border-b border-[#E5E5E5] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="font-display text-xl font-bold text-[#19706D]">
+                      Live Biedbord ({filteredDeskArtworks.length})
+                    </h2>
+                    <p className="text-xs text-[#5D6C7B] mt-0.5">
+                      Klik op een kunstwerk om rechtsreeks aan de Bieddesk een bod in te geven of toe te wijzen.
+                    </p>
+                  </div>
+
+                  <div className="relative sm:w-56">
+                    <Search
+                      className="w-4 h-4 text-[#5D6C7B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="search"
+                      value={deskSearch}
+                      onChange={(e) => setDeskSearch(e.target.value)}
+                      placeholder="Zoek lot, werk of bieder..."
+                      className="w-full min-h-[38px] pl-9 pr-3 py-1.5 rounded-[10px] border border-[#E5E5E5] text-xs text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                    />
+                  </div>
+                </div>
+
+                <div className="px-5 py-3 bg-[#F7F7F7] border-b border-[#E5E5E5] flex flex-wrap items-center gap-2">
+                  {(
+                    [
+                      { id: 'all', label: `Alle (${artworks.length})` },
+                      { id: 'with_bids', label: `Met bod (${lotsWithBids.length})` },
+                      { id: 'no_bids', label: `Zonder bod (${artworks.length - lotsWithBids.length})` },
+                      { id: 'sold', label: `Toegewezen (${soldLotsCount})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setDeskFilter(f.id)}
+                      className={`min-h-[34px] px-3 py-1 rounded-[8px] text-xs font-bold transition-colors cursor-pointer ${
+                        deskFilter === f.id
+                          ? 'bg-[#19706D] text-white'
+                          : 'bg-white border border-[#E5E5E5] text-[#5D6C7B] hover:text-[#363E49]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="overflow-x-auto max-h-[640px] overflow-y-auto">
+                  <table className="w-full text-left border-collapse text-sm">
+                    <thead className="sticky top-0 bg-[#F7F7F7] border-b border-[#E5E5E5] text-[11px] uppercase tracking-wider text-[#5D6C7B]">
+                      <tr>
+                        <th className="py-3 px-4 font-bold">Lot</th>
+                        <th className="py-3 px-4 font-bold">Kunstwerk</th>
+                        <th className="py-3 px-4 font-bold text-right">Start</th>
+                        <th className="py-3 px-4 font-bold text-right">Huidig bod</th>
+                        <th className="py-3 px-4 font-bold">Hoogste bieder</th>
+                        <th className="py-3 px-4 font-bold">Status</th>
+                        <th className="py-3 px-4 font-bold text-right">Actie</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E5E5]">
+                      {filteredDeskArtworks.map((lot) => {
+                        const isSelected = deskLot?.id === lot.id;
+                        const bidderProfile = lot.highestBidderNumber
+                          ? billingByBidderNumber.get(lot.highestBidderNumber)
+                          : undefined;
+                        return (
+                          <tr
+                            key={lot.id}
+                            onClick={() => setSelectedDeskLotId(lot.id)}
+                            className={`transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#DEE9EC]/60'
+                                : lot.status === 'sold'
+                                  ? 'bg-[#F0F3E1]/40 hover:bg-[#F0F3E1]/70'
+                                  : 'hover:bg-[#F7F7F7]'
+                            }`}
+                          >
+                            <td className="py-3 px-4 font-mono text-xs font-bold text-[#19706D] tabular-nums whitespace-nowrap">
+                              {formatLotNumber(lot.lotNumber)}
+                            </td>
+                            <td className="py-3 px-4 min-w-[170px]">
+                              <p className="font-bold text-[#363E49] truncate max-w-[200px]">
+                                {lot.title || lot.artist}
+                              </p>
+                              {lot.title && (
+                                <p className="text-xs text-[#5D6C7B] truncate max-w-[200px]">
+                                  {lot.artist}
+                                </p>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono text-xs text-[#5D6C7B] tabular-nums whitespace-nowrap">
+                              {formatEuro(lot.startingBid)}
+                            </td>
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              {lot.currentBid > 0 ? (
+                                <div>
+                                  <span className="font-mono font-bold text-[#1E5941] tabular-nums">
+                                    {formatEuro(lot.currentBid)}
+                                  </span>
+                                  <span className="block text-[10px] font-mono text-[#5D6C7B] tabular-nums">
+                                    {lot.bidCount}x
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="font-mono text-xs text-[#5D6C7B]">—</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              {lot.highestBidderNumber ? (
+                                <div>
+                                  <span className="text-xs font-bold text-[#19706D]">
+                                    {lot.highestBidderNumber}
+                                  </span>
+                                  {bidderProfile?.companyName && (
+                                    <span className="block text-[11px] text-[#5D6C7B] truncate max-w-[130px]">
+                                      {bidderProfile.companyName}
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-xs text-[#5D6C7B]">—</span>
+                              )}
+                            </td>
+                            <td
+                              className="py-3 px-4 whitespace-nowrap"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <select
+                                aria-label={`Status voor ${formatLotNumber(lot.lotNumber)}`}
+                                value={lot.status}
+                                onChange={(e) =>
+                                  void updateArtwork(lot.id, {
+                                    status: e.target.value as LotStatus,
+                                  })
+                                }
+                                className="min-h-[32px] px-2 py-1 rounded-[8px] border border-[#E5E5E5] bg-white text-xs font-semibold text-[#363E49]"
+                              >
+                                <option value="live">Open</option>
+                                <option value="sold">Toegewezen</option>
+                                <option value="passed">Afgesloten</option>
+                              </select>
+                            </td>
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedDeskLotId(lot.id);
+                                }}
+                                className={`min-h-[32px] px-3 py-1 rounded-[8px] text-xs font-bold cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-[#19706D] text-white'
+                                    : 'border border-[#E5E5E5] bg-white text-[#363E49] hover:border-[#19706D]'
+                                }`}
+                              >
+                                {isSelected ? 'Geselecteerd' : 'Selecteer'}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 1: GROOT OVERZICHT INSCHRIJVINGEN & KOPERS VAN DE KUNSTWERKEN */}
         {activeTab === 'overview' && (
           <div className="space-y-10">
             {/* 4 Overzichtsblokken (enkel voor beheerders) */}
@@ -579,7 +1337,7 @@ export function AdminPanel() {
                 <p className="font-mono text-3xl font-bold text-[#19706D] tabular-nums mt-1">
                   {allKnownBidderNumbers.length}
                 </p>
-                <p className="text-xs text-[#5D6C7B] mt-1">Gekoppelde biednummers</p>
+                <p className="text-xs text-[#5D6C7B] mt-1">Geregistreerde personen</p>
               </div>
               <div className="border border-[#E5E5E5] bg-white rounded-2xl p-5">
                 <p className="text-[11px] font-bold uppercase tracking-widest text-[#5D6C7B]">
@@ -623,7 +1381,7 @@ export function AdminPanel() {
                   type="text"
                   value={overviewSearch}
                   onChange={(e) => setOverviewSearch(e.target.value)}
-                  placeholder="Zoek op biednummer (#001), naam, bedrijf, btw-nummer of titel schilderij..."
+                  placeholder="Zoek op naam, bedrijf, e-mail, btw-nummer of titel schilderij..."
                   className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-[12px] border border-[#E5E5E5] text-sm text-[#363E49] focus:outline-none focus:border-[#19706D]"
                 />
               </div>
@@ -651,7 +1409,7 @@ export function AdminPanel() {
               </div>
             </div>
 
-            {/* OVERZICHT 1: ALLE INSCHRIJVINGEN GEKOPPELD AAN BIEDNUMMER + BIEDINGEN + HOOGSTE BOD */}
+            {/* OVERZICHT 1: ALLE INSCHRIJVINGEN GEKOPPELD AAN PERSOON + BIEDINGEN + HOOGSTE BOD */}
             <section className="space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5E5E5] pb-3">
                 <div>
@@ -660,7 +1418,7 @@ export function AdminPanel() {
                     <span>Overzicht 1 · Inschrijvingen &amp; Biedingen</span>
                   </p>
                   <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#363E49] mt-0.5">
-                    Inschrijvingen gekoppeld aan biednummer en biedingen
+                    Inschrijvingen gekoppeld aan persoon en biedingen
                   </h2>
                 </div>
                 <span className="font-mono text-xs font-semibold text-[#5D6C7B] tabular-nums">
@@ -677,7 +1435,7 @@ export function AdminPanel() {
                   {filteredBidderNumbers.map((num, idx) => {
                     const profile: BidderBillingProfile = billingByBidderNumber.get(num) ?? {
                       bidderNumber: num,
-                      name: `Zaalbieder ${num}`,
+                      name: num,
                       companyName: '',
                       vatNumber: '',
                       email: '',
@@ -701,10 +1459,10 @@ export function AdminPanel() {
                             : 'border-[#E5E5E5]'
                         }`}
                       >
-                        {/* Bieder kopbalk: Biednummer + Inschrijfgegevens + Hoogste bod status */}
+                        {/* Bieder kopbalk: Naam persoon + Inschrijfgegevens + Hoogste bod status */}
                         <div className="p-5 sm:p-6 bg-[#F7F7F7]/70 border-b border-[#E5E5E5] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                           <div className="flex flex-wrap items-start sm:items-center gap-4">
-                            <div className="px-4 py-2.5 rounded-xl bg-[#19706D] text-white font-mono text-xl font-bold tabular-nums shrink-0">
+                            <div className="px-4 py-2 rounded-xl bg-[#19706D] text-white text-base sm:text-lg font-bold shrink-0">
                               {num}
                             </div>
                             <div className="min-w-0">
@@ -791,7 +1549,7 @@ export function AdminPanel() {
                           ) : (
                             <div className="space-y-2">
                               <p className="text-[11px] font-bold uppercase tracking-wider text-[#5D6C7B]">
-                                Uitgebrachte biedingen door {num} ({bidderBids.length})
+                                Uitgebrachte biedingen door {profile.name || num} ({bidderBids.length})
                               </p>
                               <div className="divide-y divide-[#E5E5E5] border border-[#E5E5E5] rounded-xl overflow-hidden">
                                 {bidderBids.map((bid) => {
@@ -826,7 +1584,7 @@ export function AdminPanel() {
                                       <div className="flex flex-wrap items-center gap-3 shrink-0">
                                         <span className="font-mono text-xs text-[#5D6C7B] tabular-nums">
                                           {formatTimeShort(bid.createdAt)} ·{' '}
-                                          {bid.source === 'floor' ? 'Zaal' : 'QR-sokkel'}
+                                          {formatBidSourceLabel(bid.source)}
                                         </span>
                                         <span className="font-mono text-sm font-bold text-[#363E49] tabular-nums">
                                           {formatEuro(bid.amount)}
@@ -885,7 +1643,7 @@ export function AdminPanel() {
 
               {filteredLotsWithBids.length === 0 ? (
                 <div className="border border-[#E5E5E5] bg-white rounded-2xl p-8 text-center text-sm text-[#5D6C7B]">
-                  Zodra een bieder een bod uitbrengt op een kunstwerk verschijnt hier het volledige kopersoverzicht met biednummer, btw-nummer en factuurknop.
+                  Zodra een bezoeker of de Bieddesk een bod uitbrengt op een kunstwerk verschijnt hier het volledige kopersoverzicht met btw-nummer en factuurknop.
                 </div>
               ) : (
                 <div className="border border-[#E5E5E5] rounded-2xl bg-white overflow-x-auto">
@@ -894,7 +1652,7 @@ export function AdminPanel() {
                       <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-xs uppercase tracking-wider text-[#5D6C7B]">
                         <th className="py-3.5 px-4 font-bold">Lot &amp; Kunstwerk</th>
                         <th className="py-3.5 px-4 font-bold">Status</th>
-                        <th className="py-3.5 px-4 font-bold">Koper (Biednr.)</th>
+                        <th className="py-3.5 px-4 font-bold">Koper</th>
                         <th className="py-3.5 px-4 font-bold">Naam, Bedrijf &amp; BTW-nummer</th>
                         <th className="py-3.5 px-4 font-bold">Hoogste bod</th>
                         <th className="py-3.5 px-4 font-bold text-right">Facturatie</th>
@@ -902,10 +1660,10 @@ export function AdminPanel() {
                     </thead>
                     <tbody className="divide-y divide-[#E5E5E5]">
                       {filteredLotsWithBids.map((lot, idx) => {
-                        const buyerNum = lot.highestBidderNumber || '#000';
+                        const buyerNum = lot.highestBidderNumber || 'Onbekende bieder';
                         const profile: BidderBillingProfile = billingByBidderNumber.get(buyerNum) ?? {
                           bidderNumber: buyerNum,
-                          name: `Zaalbieder ${buyerNum}`,
+                          name: buyerNum,
                           companyName: '',
                           vatNumber: '',
                           email: '',
@@ -955,7 +1713,7 @@ export function AdminPanel() {
                               )}
                             </td>
                             <td className="py-4 px-4 whitespace-nowrap">
-                              <span className="inline-flex items-center px-3 py-1 rounded-lg bg-[#19706D] text-white font-mono text-sm font-bold tabular-nums">
+                              <span className="inline-flex items-center px-3 py-1 rounded-lg bg-[#19706D] text-white text-xs sm:text-sm font-bold">
                                 {buyerNum}
                               </span>
                             </td>
@@ -1069,7 +1827,7 @@ export function AdminPanel() {
                     <td className="py-3.5 px-4 font-mono font-bold text-[#363E49] tabular-nums whitespace-nowrap">
                       {lot.currentBid > 0 ? formatEuro(lot.currentBid) : '—'}
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#1E5941] tabular-nums whitespace-nowrap">
+                    <td className="py-3.5 px-4 text-xs font-bold text-[#1E5941] whitespace-nowrap">
                       {lot.highestBidderNumber ?? '—'}
                     </td>
                     <td className="py-3.5 px-4 text-xs text-[#363E49] whitespace-nowrap">
@@ -1134,7 +1892,7 @@ export function AdminPanel() {
                   <table className="w-full text-left border-collapse text-sm">
                     <thead>
                       <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-xs uppercase tracking-wider text-[#5D6C7B]">
-                        <th className="py-3 px-4 font-bold">Biednr.</th>
+                        <th className="py-3 px-4 font-bold">Naam koper</th>
                         <th className="py-3 px-4 font-bold">Bedrijf / Contactpersoon</th>
                         <th className="py-3 px-4 font-bold">BTW-nummer</th>
                         <th className="py-3 px-4 font-bold">Factuuradres</th>
@@ -1147,7 +1905,7 @@ export function AdminPanel() {
                       {allKnownBidderNumbers.map((num, idx) => {
                         const profile: BidderBillingProfile = billingByBidderNumber.get(num) ?? {
                           bidderNumber: num,
-                          name: `Zaalbieder ${num}`,
+                          name: num,
                           companyName: '',
                           vatNumber: '',
                           email: '',
@@ -1162,7 +1920,7 @@ export function AdminPanel() {
 
                         return (
                           <tr key={num} className="hover:bg-[#F7F7F7]">
-                            <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#1E5941] tabular-nums whitespace-nowrap">
+                            <td className="py-3.5 px-4 text-xs font-bold text-[#1E5941] whitespace-nowrap">
                               {num}
                             </td>
                             <td className="py-3.5 px-4">
@@ -1399,7 +2157,7 @@ export function AdminPanel() {
                   Grondplan opladen
                 </h2>
                 <p className="text-sm text-[#5D6C7B] mt-2 leading-relaxed">
-                  Laad het grondplan van M Leuven (PNG, JPG of WEBP) op. Bezoekers zien dit samen met het interactieve L-vormige schema (kunstwerken gemixed in Antichambre Deel 1 en 2, en enkel de live veiling in het Forum).
+                  Laad het grondplan van M Leuven (PNG, JPG of WEBP) op. Bezoekers zien dit samen met het interactieve L-vormige schema (Antichambre Deel 1 &amp; 2 en het Forum als stille veiling &amp; bieddesk).
                 </p>
               </div>
 
@@ -1513,13 +2271,13 @@ export function AdminPanel() {
           </div>
         )}
 
-        {/* TAB 4: BIEDGESCHIEDENIS & BIEDNUMMERS */}
+        {/* TAB 4: BIEDGESCHIEDENIS & BIEDERS */}
         {activeTab === 'ledger' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
             <div className="lg:col-span-4 border border-[#E5E5E5] rounded-2xl bg-white overflow-hidden">
               <div className="p-5 border-b border-[#E5E5E5] flex items-center justify-between">
                 <h2 className="font-display text-xl font-bold text-[#19706D]">
-                  Actieve biednummers
+                  Actieve bieders
                 </h2>
                 <span className="font-mono text-xs text-[#5D6C7B] tabular-nums">
                   {bidders.length} totaal
@@ -1533,7 +2291,7 @@ export function AdminPanel() {
                 <div className="divide-y divide-[#E5E5E5]">
                   {bidders.map((b) => (
                     <div key={b.bidderNumber} className="p-4 flex items-center justify-between gap-4">
-                      <span className="font-mono text-sm font-bold text-[#1E5941] tabular-nums">
+                      <span className="text-sm font-bold text-[#1E5941]">
                         {b.bidderNumber}
                       </span>
                       <span className="text-xs text-[#5D6C7B]">{b.city}</span>
@@ -1568,7 +2326,7 @@ export function AdminPanel() {
                       <div className="min-w-0">
                         <p className="font-mono text-xs text-[#5D6C7B] tabular-nums">
                           {formatLotNumber(bid.lotNumber)} ·{' '}
-                          <span className="font-bold text-[#1E5941]">{bid.bidderNumber}</span>
+                          <span className="font-sans font-bold text-[#1E5941]">{bid.bidderNumber}</span>
                         </p>
                         <p className="font-bold text-[#363E49] truncate">{bid.artworkTitle}</p>
                       </div>
@@ -1577,7 +2335,7 @@ export function AdminPanel() {
                           {formatEuro(bid.amount)}
                         </p>
                         <p className="font-mono text-[11px] text-[#5D6C7B] tabular-nums">
-                          {formatTimeShort(bid.createdAt)} · {bid.source === 'floor' ? 'zaal' : 'QR-sokkel'}
+                          {formatTimeShort(bid.createdAt)} · {formatBidSourceLabel(bid.source)}
                         </p>
                       </div>
                     </div>
@@ -1776,12 +2534,12 @@ export function AdminPanel() {
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#363E49]/40 backdrop-blur-xs p-0 sm:p-4 no-print"
           role="dialog"
           aria-modal="true"
-          aria-label={`Facturatiegegevens bieder ${editingBilling.bidderNumber}`}
+          aria-label={`Facturatiegegevens voor ${editingBilling.name || editingBilling.bidderNumber}`}
         >
           <div className="w-full sm:max-w-lg bg-white border border-[#E5E5E5] rounded-t-2xl sm:rounded-2xl p-6 max-h-[90vh] overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-4">
               <h2 className="font-display text-xl font-bold text-[#19706D]">
-                Facturatiegegevens bieder {editingBilling.bidderNumber}
+                Facturatiegegevens voor {editingBilling.name || editingBilling.bidderNumber}
               </h2>
               <button
                 type="button"
@@ -1860,7 +2618,6 @@ export function AdminPanel() {
                 </label>
                 <input
                   type="text"
-                  required
                   value={editingBilling.street}
                   onChange={(e) =>
                     setEditingBilling({ ...editingBilling, street: e.target.value })
@@ -1876,7 +2633,6 @@ export function AdminPanel() {
                   </label>
                   <input
                     type="text"
-                    required
                     value={editingBilling.postalCode}
                     onChange={(e) =>
                       setEditingBilling({ ...editingBilling, postalCode: e.target.value })
@@ -1890,7 +2646,6 @@ export function AdminPanel() {
                   </label>
                   <input
                     type="text"
-                    required
                     value={editingBilling.city}
                     onChange={(e) =>
                       setEditingBilling({ ...editingBilling, city: e.target.value })
@@ -1904,7 +2659,6 @@ export function AdminPanel() {
                   </label>
                   <input
                     type="text"
-                    required
                     value={editingBilling.country}
                     onChange={(e) =>
                       setEditingBilling({ ...editingBilling, country: e.target.value })

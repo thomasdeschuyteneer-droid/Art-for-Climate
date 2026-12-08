@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Award, ShieldCheck, X } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
-import { formatEuro, normalizeBidderNumber, normalizeVatNumber } from '../utils/format';
+import { formatEuro, normalizePersonName, normalizeVatNumber } from '../utils/format';
 
 interface BidderModalProps {
   open: boolean;
@@ -12,36 +12,39 @@ interface BidderModalProps {
 export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalProps) {
   const {
     artworks,
-    bidders,
     auctionState,
-    currentBidderNumber,
+    currentBidderName,
     registerBidder,
-    setCurrentBidderNumber,
+    loginExistingBidder,
+    setCurrentBidderName,
   } = useAuction();
 
   const [mode, setMode] = useState<'register' | 'login'>('register');
-  const [bidderNumberInput, setBidderNumberInput] = useState('');
   const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [showBillingFields, setShowBillingFields] = useState(false);
   const [companyName, setCompanyName] = useState('');
   const [vatNumber, setVatNumber] = useState('');
-  const [email, setEmail] = useState('');
   const [street, setStreet] = useState('');
   const [postalCode, setPostalCode] = useState('3000');
   const [city, setCity] = useState('Leuven');
   const [country, setCountry] = useState('België');
-  const [existingPaddleInput, setExistingPaddleInput] = useState('');
+  const [existingInput, setExistingInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
 
   const activeStats = useMemo(() => {
-    if (!currentBidderNumber) return null;
-    const matched = artworks.filter((a) => a.highestBidderNumber === currentBidderNumber);
+    if (!currentBidderName) return null;
+    const lower = currentBidderName.toLowerCase();
+    const matched = artworks.filter(
+      (a) => (a.highestBidderNumber || '').toLowerCase() === lower
+    );
     const won = matched.filter((a) => a.status === 'sold' || Boolean(auctionState?.auctionClosed));
     const leading = matched.filter((a) => a.status === 'live' && !auctionState?.auctionClosed);
     const total = matched.reduce((sum, a) => sum + a.currentBid, 0);
     return { wonCount: won.length, leadingCount: leading.length, total };
-  }, [artworks, auctionState?.auctionClosed, currentBidderNumber]);
+  }, [artworks, auctionState?.auctionClosed, currentBidderName]);
 
   if (!open) return null;
 
@@ -50,11 +53,9 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
     setError(null);
     setInfoNotice(null);
 
-    const normalizedBidder = normalizeBidderNumber(bidderNumberInput);
-    if (!normalizedBidder) {
-      setError(
-        'Biednummer is verplicht. Vul het nummer in dat je bij aankomst op jouw bordje kreeg (bv. #027).'
-      );
+    const normalizedName = normalizePersonName(name);
+    if (!normalizedName) {
+      setError('Vul jouw voor- en achternaam in (minstens 2 tekens).');
       return;
     }
 
@@ -74,17 +75,15 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
     setSubmitting(true);
     try {
       await registerBidder({
-        bidderNumber: normalizedBidder,
-        name,
+        name: normalizedName,
         companyName: companyName.trim(),
         vatNumber: normalizedVat,
-        email,
-        street,
-        postalCode,
-        city,
-        country,
+        email: email.trim(),
+        street: street.trim(),
+        postalCode: postalCode.trim() || '3000',
+        city: city.trim() || 'Leuven',
+        country: country.trim() || 'België',
       });
-      setBidderNumberInput('');
       setName('');
       setCompanyName('');
       setVatNumber('');
@@ -98,30 +97,40 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
     }
   };
 
-  const handleActivateExisting = (e: React.FormEvent) => {
+  const handleActivateExisting = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setInfoNotice(null);
 
-    const normalized = normalizeBidderNumber(existingPaddleInput);
+    const normalized = normalizePersonName(existingInput);
     if (!normalized) {
-      setError('Biednummer is verplicht. Geef het nummer van jouw bordje in, bijvoorbeeld #027.');
+      setError('Vul jouw naam of e-mailadres in.');
       return;
     }
 
-    const isRegistered = bidders.some((b) => b.bidderNumber === normalized);
-    if (!isRegistered) {
-      setBidderNumberInput(normalized);
-      setMode('register');
-      setInfoNotice(
-        `Biednummer ${normalized} is nog niet ingeschreven. Vul hieronder eenmalig jouw contactgegevens in om bordje ${normalized} te koppelen.`
-      );
-      return;
+    setSubmitting(true);
+    try {
+      await loginExistingBidder(normalized);
+      setExistingInput('');
+      onClose();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Aanmelden mislukt.';
+      if (msg.startsWith('NOT_FOUND:')) {
+        if (normalized.includes('@')) {
+          setEmail(normalized);
+        } else {
+          setName(normalized);
+        }
+        setMode('register');
+        setInfoNotice(
+          `We vonden nog geen inschrijving voor "${normalized}". Vul hieronder jouw gegevens in om rechtstreeks te kunnen bieden.`
+        );
+      } else {
+        setError(msg);
+      }
+    } finally {
+      setSubmitting(false);
     }
-
-    setCurrentBidderNumber(normalized);
-    setExistingPaddleInput('');
-    onClose();
   };
 
   return (
@@ -135,10 +144,10 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
         <div className="flex items-start justify-between gap-4 border-b border-[#E5E5E5] pb-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
-              Leuven 2030 · M Leuven
+              Leuven 2030 · Stille veiling
             </p>
             <h2 id="bidder-modal-title" className="font-display text-2xl font-bold text-[#363E49] mt-1">
-              Inschrijven met jouw biednummer
+              Inschrijven om te bieden
             </h2>
           </div>
           <button
@@ -151,18 +160,18 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
           </button>
         </div>
 
-        {currentBidderNumber && (
+        {currentBidderName && (
           <div className="mt-5 p-4 bg-[#F0F3E1] border border-[#B4C232]/50 rounded-xl space-y-3">
             <div className="flex items-center justify-between gap-4">
-              <div>
-                <p className="text-xs text-[#1E5941] font-semibold">Jouw actief biednummer</p>
-                <p className="font-mono text-xl font-bold text-[#1E5941] tabular-nums mt-0.5">
-                  {currentBidderNumber}
+              <div className="min-w-0">
+                <p className="text-xs text-[#1E5941] font-semibold">Ingeschreven als</p>
+                <p className="font-display text-xl font-bold text-[#1E5941] truncate mt-0.5">
+                  {currentBidderName}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setCurrentBidderNumber(null)}
+                onClick={() => setCurrentBidderName(null)}
                 className="min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] hover:border-[#19706D] cursor-pointer whitespace-nowrap shrink-0"
               >
                 Afmelden
@@ -174,7 +183,7 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
                 <span className="inline-flex items-center gap-1.5 font-semibold">
                   <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>
-                    {activeStats.wonCount > 0 ? `${activeStats.wonCount} gekocht · ` : ''}
+                    {activeStats.wonCount > 0 ? `${activeStats.wonCount} toegewezen · ` : ''}
                     {activeStats.leadingCount > 0 ? `${activeStats.leadingCount} hoogste bod · ` : ''}
                     <span className="font-mono font-bold">{formatEuro(activeStats.total)}</span>
                   </span>
@@ -193,7 +202,7 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
           </div>
         )}
 
-        {/* Tab-keuze: Inschrijven met nieuw bordje vs. Al ingeschreven */}
+        {/* Tab-keuze: Nieuwe inschrijving vs. Al ingeschreven */}
         <div className="mt-5 grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
           <button
             type="button"
@@ -207,7 +216,7 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
                 : 'text-[#5D6C7B] hover:text-[#363E49]'
             }`}
           >
-            Inschrijven met bordje
+            Nieuwe bieder inschrijven
           </button>
           <button
             type="button"
@@ -222,7 +231,7 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
                 : 'text-[#5D6C7B] hover:text-[#363E49]'
             }`}
           >
-            Al ingeschreven? Inloggen
+            Al ingeschreven? Aanmelden
           </button>
         </div>
 
@@ -237,22 +246,22 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
             <div className="p-3.5 rounded-xl bg-[#DEE9EC]/50 border border-[#DEE9EC] flex items-start gap-3">
               <ShieldCheck className="w-4 h-4 text-[#19706D] shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-xs text-[#363E49] leading-relaxed">
-                Heb je jouw bordje met biednummer al eerder in deze app gekoppeld? Vul dan hieronder jouw biednummer in om opnieuw aan te melden.
+                Heb je jezelf al ingeschreven of al een bod laten registreren aan de Bieddesk? Vul jouw naam of e-mailadres in om verder te bieden.
               </p>
             </div>
 
             <div>
-              <label htmlFor="existing-paddle" className="block text-xs font-bold text-[#363E49] mb-1.5">
-                Biednummer *
+              <label htmlFor="existing-bidder-name" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                Naam of e-mailadres *
               </label>
               <input
-                id="existing-paddle"
+                id="existing-bidder-name"
                 type="text"
                 required
-                value={existingPaddleInput}
-                onChange={(e) => setExistingPaddleInput(e.target.value)}
-                placeholder="bv. #027 of 27"
-                className="w-full min-h-[46px] px-3.5 py-2 text-base font-mono font-bold rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                value={existingInput}
+                onChange={(e) => setExistingInput(e.target.value)}
+                placeholder="bv. Jan Peeters of naam@voorbeeld.be"
+                className="w-full min-h-[46px] px-3.5 py-2 text-base font-semibold rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
               />
             </div>
 
@@ -264,9 +273,10 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
 
             <button
               type="submit"
-              className="w-full min-h-[48px] px-5 py-3 rounded-[12px] bg-[#19706D] text-white hover:bg-[#1E5941] text-sm font-bold cursor-pointer"
+              disabled={submitting}
+              className="w-full min-h-[48px] px-5 py-3 rounded-[12px] bg-[#19706D] text-white hover:bg-[#1E5941] text-sm font-bold cursor-pointer disabled:opacity-60"
             >
-              Inloggen met biednummer
+              {submitting ? 'Controleren...' : 'Aanmelden om te bieden'}
             </button>
           </form>
         ) : (
@@ -274,29 +284,14 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
             <div className="p-3.5 rounded-xl bg-[#DEE9EC]/50 border border-[#DEE9EC] flex items-start gap-3">
               <ShieldCheck className="w-4 h-4 text-[#19706D] shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-xs text-[#363E49] leading-relaxed">
-                Bij aankomst in M Leuven ontvang je een <span className="font-semibold">bordje met jouw persoonlijk biednummer</span> (bv. <span className="font-mono font-bold">#027</span>). Vul dat nummer hieronder in om je in te schrijven. Bedrijfsnaam en btw-nummer zijn <span className="font-semibold">niet verplicht</span>.
+                Registreer eenmalig op jouw naam om rechtstreeks een bod uit te brengen in de stille veiling.
               </p>
-            </div>
-
-            <div>
-              <label htmlFor="bidder-number" className="block text-xs font-bold text-[#19706D] mb-1.5">
-                Biednummer (van jouw bordje) *
-              </label>
-              <input
-                id="bidder-number"
-                type="text"
-                required
-                value={bidderNumberInput}
-                onChange={(e) => setBidderNumberInput(e.target.value)}
-                placeholder="bv. #027 of 27"
-                className="w-full min-h-[48px] px-3.5 py-2 text-base font-mono font-bold rounded-[12px] border-2 border-[#3C7F90]/50 bg-[#F7F7F7] text-[#19706D] focus:outline-none focus:border-[#19706D] focus:bg-white"
-              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="bidder-name" className="block text-xs font-bold text-[#363E49] mb-1.5">
-                  Contactpersoon (voor- en achternaam) *
+                  Naam (voor- en achternaam) *
                 </label>
                 <input
                   id="bidder-name"
@@ -304,8 +299,8 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Voornaam en achternaam"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                  placeholder="bv. Jan Peeters"
+                  className="w-full min-h-[44px] px-3.5 py-2 text-sm font-semibold rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
                 />
               </div>
 
@@ -325,95 +320,107 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="bidder-company" className="block text-xs font-bold text-[#363E49] mb-1.5">
-                  Bedrijfsnaam / Organisatie (optioneel)
-                </label>
-                <input
-                  id="bidder-company"
-                  type="text"
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="bv. Studio Leuven bv"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="bidder-vat" className="block text-xs font-bold text-[#363E49] mb-1.5">
-                  BTW-nummer (optioneel)
-                </label>
-                <input
-                  id="bidder-vat"
-                  type="text"
-                  value={vatNumber}
-                  onChange={(e) => setVatNumber(e.target.value)}
-                  placeholder="BE 0544.963.123"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono font-semibold rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
-                />
-              </div>
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setShowBillingFields((v) => !v)}
+                className="text-xs font-bold text-[#19706D] hover:underline cursor-pointer"
+              >
+                {showBillingFields
+                  ? '− Verberg facturatie- & bedrijfsgegevens (optioneel)'
+                  : '+ Bedrijfsnaam, btw-nummer of factuuradres toevoegen (optioneel)'}
+              </button>
             </div>
 
-            <div>
-              <label htmlFor="bidder-street" className="block text-xs font-bold text-[#363E49] mb-1.5">
-                Factuuradres (straat en huisnummer) *
-              </label>
-              <input
-                id="bidder-street"
-                type="text"
-                required
-                value={street}
-                onChange={(e) => setStreet(e.target.value)}
-                placeholder="bv. Bondgenotenlaan 120"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
-              />
-            </div>
+            {showBillingFields && (
+              <div className="space-y-4 p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="bidder-company" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                      Bedrijfsnaam / Organisatie
+                    </label>
+                    <input
+                      id="bidder-company"
+                      type="text"
+                      value={companyName}
+                      onChange={(e) => setCompanyName(e.target.value)}
+                      placeholder="bv. Studio Leuven bv"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                    />
+                  </div>
 
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label htmlFor="bidder-postal" className="block text-xs font-bold text-[#363E49] mb-1.5">
-                  Postcode *
-                </label>
-                <input
-                  id="bidder-postal"
-                  type="text"
-                  required
-                  value={postalCode}
-                  onChange={(e) => setPostalCode(e.target.value)}
-                  placeholder="3000"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
-                />
+                  <div>
+                    <label htmlFor="bidder-vat" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                      BTW-nummer
+                    </label>
+                    <input
+                      id="bidder-vat"
+                      type="text"
+                      value={vatNumber}
+                      onChange={(e) => setVatNumber(e.target.value)}
+                      placeholder="BE 0544.963.123"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono font-semibold rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="bidder-street" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                    Factuuradres (straat en huisnummer)
+                  </label>
+                  <input
+                    id="bidder-street"
+                    type="text"
+                    value={street}
+                    onChange={(e) => setStreet(e.target.value)}
+                    placeholder="bv. Bondgenotenlaan 120"
+                    className="w-full min-h-[42px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label htmlFor="bidder-postal" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                      Postcode
+                    </label>
+                    <input
+                      id="bidder-postal"
+                      type="text"
+                      value={postalCode}
+                      onChange={(e) => setPostalCode(e.target.value)}
+                      placeholder="3000"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="bidder-city" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                      Gemeente / Stad
+                    </label>
+                    <input
+                      id="bidder-city"
+                      type="text"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="Leuven"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="bidder-country" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                      Land
+                    </label>
+                    <input
+                      id="bidder-country"
+                      type="text"
+                      value={country}
+                      onChange={(e) => setCountry(e.target.value)}
+                      placeholder="België"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                    />
+                  </div>
+                </div>
               </div>
-              <div>
-                <label htmlFor="bidder-city" className="block text-xs font-bold text-[#363E49] mb-1.5">
-                  Gemeente / Stad *
-                </label>
-                <input
-                  id="bidder-city"
-                  type="text"
-                  required
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="Leuven"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
-                />
-              </div>
-              <div>
-                <label htmlFor="bidder-country" className="block text-xs font-bold text-[#363E49] mb-1.5">
-                  Land *
-                </label>
-                <input
-                  id="bidder-country"
-                  type="text"
-                  required
-                  value={country}
-                  onChange={(e) => setCountry(e.target.value)}
-                  placeholder="België"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
-                />
-              </div>
-            </div>
+            )}
 
             {error && (
               <p className="text-xs font-semibold text-[#923636] bg-[#923636]/10 border border-[#923636]/30 rounded-xl px-3.5 py-2.5">
@@ -426,7 +433,7 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
               disabled={submitting}
               className="w-full min-h-[48px] px-5 py-3 text-sm font-bold rounded-[12px] bg-[#3C7F90] text-white hover:bg-[#19706D] transition-colors disabled:opacity-60 cursor-pointer"
             >
-              {submitting ? 'Biednummer koppelen...' : 'Inschrijven met dit biednummer'}
+              {submitting ? 'Inschrijven...' : 'Inschrijven en bieden'}
             </button>
           </form>
         )}

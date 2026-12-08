@@ -18,6 +18,12 @@ export function formatLotNumber(lotNumber: number): string {
   return `Lot ${String(lotNumber).padStart(2, '0')}`;
 }
 
+export function normalizePersonName(raw: string): string | null {
+  const cleaned = raw.trim().replace(/\s+/g, ' ');
+  if (cleaned.length < 2 || cleaned.length > 80) return null;
+  return cleaned;
+}
+
 export function normalizeBidderNumber(raw: string): string | null {
   const cleaned = raw.trim().replace(/^#/, '');
   if (!/^\d{1,4}$/.test(cleaned)) return null;

@@ -112,7 +112,7 @@ function AdminAuthForm({ targetLabel = 'Beheer', onSuccess }: AdminAuthFormProps
             autoComplete={isSupabaseMode ? 'email' : 'username'}
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder={isSupabaseMode ? 'thomas.deschuyteneer@leuven.be' : 'Gebruikersnaam'}
+            placeholder={isSupabaseMode ? 'thomas.deschuyteneer07@gmail.com' : 'Gebruikersnaam'}
             className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
           />
         </div>
@@ -231,7 +231,7 @@ export function AdminLoginModal({ open, onClose, onAuthenticated }: AdminLoginMo
         </div>
 
         <AdminAuthForm
-          targetLabel="Beheer & Veilingmeester"
+          targetLabel="Beheer & Bieddesk"
           onSuccess={() => {
             onClose();
             onAuthenticated();

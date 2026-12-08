@@ -15,7 +15,7 @@ interface ArtworkGalleryProps {
 }
 
 export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
-  const { artworks, favoriteIds, loading, error } = useAuction();
+  const { artworks, favoriteIds, currentBidderName, loading, error } = useAuction();
   const [categoryFilter, setCategoryFilter] = useState<string>('Alle werken');
   const [roomFilter, setRoomFilter] = useState<string>('Alle zalen');
   const [onlyFavorites, setOnlyFavorites] = useState<boolean>(false);
@@ -69,7 +69,7 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-[#E5E5E5]">
         <div>
           <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
-            Leuven 2030 · M Leuven
+            Leuven 2030 · Stille veiling
           </p>
           <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#19706D] mt-1">
             Kunstwerken ({artworks.length})
@@ -223,6 +223,7 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
                   <th className="py-3.5 px-4">Kunstwerk</th>
                   <th className="py-3.5 px-4 hidden md:table-cell">Zaal</th>
                   <th className="py-3.5 px-4 text-right">Startprijs</th>
+                  <th className="py-3.5 px-4 text-right">Huidig bod</th>
                   <th className="py-3.5 px-4 text-center w-14">
                     <span className="sr-only">Favoriet</span>
                     <Heart className="w-3.5 h-3.5 mx-auto text-[#5D6C7B]" aria-hidden="true" />
@@ -230,121 +231,161 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E5E5] text-sm">
-                {filteredArtworks.map((artwork) => (
-                  <tr
-                    key={artwork.id}
-                    onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
-                    className="hover:bg-[#F7F7F7]/80 transition-colors cursor-pointer"
-                  >
-                    <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#19706D] tabular-nums whitespace-nowrap">
-                      {formatLotNumber(artwork.lotNumber)}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <ArtworkImageFrame
-                          src={artwork.imageUrl}
-                          alt={artwork.title || artwork.artist}
-                          className="w-11 h-11 rounded-lg border border-[#E5E5E5] shrink-0 overflow-hidden bg-[#F7F7F7]"
-                          imgClassName="w-full h-full object-cover"
-                        />
-                        <div className="min-w-0">
-                          <p className="font-display font-bold text-[#363E49] truncate">
-                            {artwork.title || artwork.artist}
-                          </p>
-                          {artwork.title && (
-                            <p className="text-xs text-[#5D6C7B] truncate">{artwork.artist}</p>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-xs text-[#5D6C7B] whitespace-nowrap hidden md:table-cell">
-                      {artwork.galleryRoom}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-[#19706D] tabular-nums whitespace-nowrap">
-                      {formatEuro(artwork.startingBid)}
-                    </td>
-                    <td
-                      className="py-3.5 px-4 text-center"
-                      onClick={(e) => e.stopPropagation()}
+                {filteredArtworks.map((artwork) => {
+                  const hasBid = artwork.currentBid > 0;
+                  const isLeading =
+                    Boolean(currentBidderName) &&
+                    hasBid &&
+                    (artwork.highestBidderNumber || '').toLowerCase() === currentBidderName!.toLowerCase();
+
+                  return (
+                    <tr
+                      key={artwork.id}
+                      onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
+                      className="hover:bg-[#F7F7F7]/80 transition-colors cursor-pointer"
                     >
-                      <FavoriteButton artworkId={artwork.id} lotNumber={artwork.lotNumber} />
-                    </td>
-                  </tr>
-                ))}
+                      <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#19706D] tabular-nums whitespace-nowrap">
+                        {formatLotNumber(artwork.lotNumber)}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <ArtworkImageFrame
+                            src={artwork.imageUrl}
+                            alt={artwork.title || artwork.artist}
+                            className="w-11 h-11 rounded-lg border border-[#E5E5E5] shrink-0 overflow-hidden bg-[#F7F7F7]"
+                            imgClassName="w-full h-full object-cover"
+                          />
+                          <div className="min-w-0">
+                            <p className="font-display font-bold text-[#363E49] truncate">
+                              {artwork.title || artwork.artist}
+                            </p>
+                            {artwork.title && (
+                              <p className="text-xs text-[#5D6C7B] truncate">{artwork.artist}</p>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-xs text-[#5D6C7B] whitespace-nowrap hidden md:table-cell">
+                        {artwork.galleryRoom}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono text-xs text-[#5D6C7B] tabular-nums whitespace-nowrap">
+                        {formatEuro(artwork.startingBid)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        {hasBid ? (
+                          <div>
+                            <span className="font-mono font-bold text-[#1E5941] tabular-nums">
+                              {formatEuro(artwork.currentBid)}
+                            </span>
+                            {isLeading && (
+                              <span className="block text-[10px] font-bold text-[#1E5941]">
+                                Jouw bod
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="font-mono text-xs text-[#5D6C7B]">—</span>
+                        )}
+                      </td>
+                      <td
+                        className="py-3.5 px-4 text-center"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <FavoriteButton artworkId={artwork.id} lotNumber={artwork.lotNumber} />
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </div>
       ) : (
         <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
-          {filteredArtworks.map((artwork) => (
-            <article
-              key={artwork.id}
-              className="flex flex-col border border-[#E5E5E5] rounded-2xl bg-white overflow-hidden transition-colors hover:border-[#19706D]"
-            >
-              <button
-                type="button"
-                onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
-                className="aspect-[4/3] w-full overflow-hidden border-b border-[#E5E5E5] cursor-pointer group text-left bg-[#F7F7F7]"
+          {filteredArtworks.map((artwork) => {
+            const hasBid = artwork.currentBid > 0;
+            const isLeading =
+              Boolean(currentBidderName) &&
+              hasBid &&
+              (artwork.highestBidderNumber || '').toLowerCase() === currentBidderName!.toLowerCase();
+
+            return (
+              <article
+                key={artwork.id}
+                className="flex flex-col border border-[#E5E5E5] rounded-2xl bg-white overflow-hidden transition-colors hover:border-[#19706D]"
               >
-                <ArtworkImageFrame
-                  src={artwork.imageUrl}
-                  alt={artwork.title ? `${artwork.title} door ${artwork.artist}` : artwork.artist}
-                  className="w-full h-full"
-                  imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
+                  className="aspect-[4/3] w-full overflow-hidden border-b border-[#E5E5E5] cursor-pointer group text-left bg-[#F7F7F7]"
+                >
+                  <ArtworkImageFrame
+                    src={artwork.imageUrl}
+                    alt={artwork.title ? `${artwork.title} door ${artwork.artist}` : artwork.artist}
+                    className="w-full h-full"
+                    imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                  />
+                </button>
 
-              <div className="p-5 flex-1 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 text-[#5D6C7B] font-mono tabular-nums min-w-0">
-                      <span className="font-bold text-[#19706D] shrink-0">
-                        {formatLotNumber(artwork.lotNumber)}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="truncate">{artwork.galleryRoom}</span>
-                    </div>
-                    <FavoriteButton artworkId={artwork.id} lotNumber={artwork.lotNumber} />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
-                    className="mt-1.5 block text-left cursor-pointer group"
-                  >
-                    <h2 className="font-display text-xl font-bold text-[#363E49] group-hover:text-[#19706D] transition-colors leading-snug">
-                      {artwork.title || artwork.artist}
-                    </h2>
-                  </button>
-                  {artwork.title && (
-                    <p className="text-sm font-semibold text-[#5D6C7B] mt-1">
-                      {artwork.artist}
-                    </p>
-                  )}
-                </div>
-
-                <div className="mt-5 pt-4 border-t border-[#E5E5E5] flex items-center justify-between gap-4">
+                <div className="p-5 flex-1 flex flex-col justify-between">
                   <div>
-                    <p className="text-[11px] uppercase tracking-wider text-[#5D6C7B]">
-                      Startprijs
-                    </p>
-                    <p className="font-mono text-lg font-bold text-[#19706D] tabular-nums">
-                      {formatEuro(artwork.startingBid)}
-                    </p>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 text-[#5D6C7B] font-mono tabular-nums min-w-0">
+                        <span className="font-bold text-[#19706D] shrink-0">
+                          {formatLotNumber(artwork.lotNumber)}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate">{artwork.galleryRoom}</span>
+                      </div>
+                      <FavoriteButton artworkId={artwork.id} lotNumber={artwork.lotNumber} />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
+                      className="mt-1.5 block text-left cursor-pointer group"
+                    >
+                      <h2 className="font-display text-xl font-bold text-[#363E49] group-hover:text-[#19706D] transition-colors leading-snug">
+                        {artwork.title || artwork.artist}
+                      </h2>
+                    </button>
+                    {artwork.title && (
+                      <p className="text-sm font-semibold text-[#5D6C7B] mt-1">
+                        {artwork.artist}
+                      </p>
+                    )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
-                    className="min-h-[40px] px-4 py-2 rounded-[12px] text-xs font-bold tracking-wide bg-[#3C7F90] hover:bg-[#19706D] text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Bekijk
-                  </button>
+                  <div className="mt-5 pt-4 border-t border-[#E5E5E5] flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wider text-[#5D6C7B] flex items-center gap-1.5">
+                        <span>{hasBid ? 'Huidig bod' : 'Startprijs'}</span>
+                        {isLeading && (
+                          <span className="font-bold text-[#1E5941]">· Jouw bod</span>
+                        )}
+                      </p>
+                      <p className="font-mono text-lg font-bold text-[#19706D] tabular-nums">
+                        {formatEuro(hasBid ? artwork.currentBid : artwork.startingBid)}
+                      </p>
+                      {hasBid && (
+                        <p className="text-[11px] font-mono text-[#5D6C7B] tabular-nums">
+                          {artwork.bidCount} {artwork.bidCount === 1 ? 'bod' : 'biedingen'}
+                        </p>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
+                      className="min-h-[40px] px-4 py-2 rounded-[12px] text-xs font-bold tracking-wide bg-[#3C7F90] hover:bg-[#19706D] text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Bekijk &amp; bied
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
     </div>

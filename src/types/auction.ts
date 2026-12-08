@@ -39,7 +39,7 @@ export interface Bid {
   artworkTitle: string;
   bidderNumber: string;
   amount: number;
-  source: 'qr' | 'floor';
+  source: 'qr' | 'floor' | 'visitor' | 'desk';
   createdAt: string;
 }
 

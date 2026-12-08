@@ -92,7 +92,7 @@ interface Bid {
   artworkTitle: string;
   bidderNumber: string;
   amount: number;
-  source: 'qr' | 'floor';
+  source: 'qr' | 'floor' | 'visitor' | 'desk';
   createdAt: string;
 }
 
@@ -240,7 +240,7 @@ function createInitialSeed(): AuctionDB {
     lotTimerEndsAt: null,
     lotTimerRemainingSeconds: defaultDuration,
     announcement:
-      'Welkom in M Leuven. Ontdek alle kunstwerken gemixed in Antichambre Deel 1 en 2, bewaar je favorieten en bied op 16 december live in het Forum ten voordele van het Leuvens Klimaatfonds.',
+      'Welkom in M Leuven. Ontdek alle kunstwerken gemixed in Antichambre Deel 1 en 2, schrijf je in met jouw naam en breng rechtstreeks een bod uit in de stille veiling ten voordele van het Leuvens Klimaatfonds.',
     catalogPdfName: 'LEUVEN2030_catalogus_kunstveiling_v12.pdf',
     floorplanImageUrl: null,
     publicBaseUrl:
@@ -452,16 +452,10 @@ function broadcastState(eventType = 'sync'): void {
   }
 }
 
-function formatBidderNumber(num: number): string {
-  return `#${String(num).padStart(3, '0')}`;
-}
-
-function normalizeBidderInput(raw: string): string | null {
-  const trimmed = raw.trim().replace(/^#/, '');
-  if (!/^\d{1,4}$/.test(trimmed)) return null;
-  const parsed = Number.parseInt(trimmed, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 9999) return null;
-  return formatBidderNumber(parsed);
+function normalizePersonName(raw: string): string | null {
+  const cleaned = raw.trim().replace(/\s+/g, ' ');
+  if (cleaned.length < 2 || cleaned.length > 80) return null;
+  return cleaned;
 }
 
 function normalizeVatNumber(raw: string): string | null {
@@ -676,31 +670,49 @@ async function startServer(): Promise<void> {
     });
   });
 
+  app.get('/api/bidders/check/:bidderNumber', (req, res) => {
+    const clean = (req.params.bidderNumber || '').trim().replace(/\s+/g, ' ');
+    if (clean.length < 2) {
+      res.json({ exists: false });
+      return;
+    }
+    const lower = clean.toLowerCase();
+    const found = db.bidders.find(
+      (b) =>
+        b.bidderNumber.toLowerCase() === lower ||
+        b.name.toLowerCase() === lower ||
+        (lower.includes('@') && b.email && b.email.toLowerCase() === lower)
+    );
+    if (!found) {
+      res.json({ exists: false, bidderNumber: clean });
+      return;
+    }
+    res.json({
+      exists: true,
+      bidderNumber: found.bidderNumber,
+      name: found.name || found.bidderNumber,
+      city: found.city,
+      registeredAt: found.registeredAt,
+    });
+  });
+
   app.post('/api/bidders', bidderRegLimiter, (req, res) => {
-    const rawBidderNumber =
-      typeof req.body?.bidderNumber === 'string' ? req.body.bidderNumber.trim() : '';
-    const normalizedBidderNumber = normalizeBidderInput(rawBidderNumber);
-    if (!normalizedBidderNumber) {
-      res.status(400).json({
-        error:
-          'Biednummer is verplicht. Vul het nummer in dat je bij aankomst op jouw bordje kreeg (bijvoorbeeld #027).',
-      });
+    const rawName = typeof req.body?.name === 'string' ? req.body.name : '';
+    const rawFallback = typeof req.body?.bidderNumber === 'string' ? req.body.bidderNumber : '';
+    const normalizedName = normalizePersonName(rawName || rawFallback);
+
+    if (!normalizedName) {
+      res.status(400).json({ error: 'Vul jouw volledige voor- en achternaam in (minstens 2 tekens).' });
       return;
     }
 
-    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     const companyName = typeof req.body?.companyName === 'string' ? req.body.companyName.trim() : '';
     const rawVat = typeof req.body?.vatNumber === 'string' ? req.body.vatNumber.trim() : '';
     const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
     const street = typeof req.body?.street === 'string' ? req.body.street.trim() : '';
     const postalCode = typeof req.body?.postalCode === 'string' ? req.body.postalCode.trim() : '';
-    const city = typeof req.body?.city === 'string' ? req.body.city.trim() : 'Leuven';
-    const country = typeof req.body?.country === 'string' ? req.body.country.trim() : 'België';
-
-    if (!name || name.length < 2) {
-      res.status(400).json({ error: 'Vul je volledige naam in om je biednummer te koppelen.' });
-      return;
-    }
+    const city = typeof req.body?.city === 'string' && req.body.city.trim() ? req.body.city.trim() : 'Leuven';
+    const country = typeof req.body?.country === 'string' && req.body.country.trim() ? req.body.country.trim() : 'België';
 
     let normalizedVat = '';
     if (rawVat) {
@@ -715,26 +727,23 @@ async function startServer(): Promise<void> {
       normalizedVat = parsedVat;
     }
 
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      res.status(400).json({ error: 'Vul een geldig e-mailadres in voor bevestiging en opvolging.' });
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Vul een geldig e-mailadres in.' });
       return;
     }
 
-    if (!street || street.length < 3 || !postalCode || !city) {
-      res.status(400).json({
-        error: 'Vul een volledig factuuradres (straat + nummer, postcode en gemeente) in.',
-      });
-      return;
-    }
+    const existingSameEmail = email
+      ? db.bidders.find((b) => b.email && b.email.toLowerCase() === email.toLowerCase())
+      : undefined;
 
-    const existingByNumber = db.bidders.find((b) => b.bidderNumber === normalizedBidderNumber);
-    const existingSameEmail = db.bidders.find(
-      (b) => b.email && b.email.toLowerCase() === email.toLowerCase()
-    );
-
-    if (existingSameEmail && existingSameEmail.bidderNumber !== normalizedBidderNumber) {
-      res.status(409).json({
-        error: `Dit e-mailadres is reeds gekoppeld aan biednummer ${existingSameEmail.bidderNumber}. Meld je aan met dat biednummer of vraag hulp aan het onthaal.`,
+    if (existingSameEmail) {
+      res.json({
+        bidder: {
+          bidderNumber: existingSameEmail.bidderNumber,
+          city: existingSameEmail.city,
+          registeredAt: existingSameEmail.registeredAt,
+        },
+        existing: true,
       });
       return;
     }
@@ -744,72 +753,65 @@ async function startServer(): Promise<void> {
         (b) =>
           b.vatNumber &&
           b.vatNumber === normalizedVat &&
-          b.bidderNumber !== normalizedBidderNumber
+          b.bidderNumber.toLowerCase() !== normalizedName.toLowerCase()
       );
       if (existingVatConflict) {
         res.status(409).json({
-          error: `Dit btw-nummer is reeds geregistreerd op biednummer ${existingVatConflict.bidderNumber}. Meld je aan met dat biednummer of vraag hulp aan het onthaal.`,
+          error: `Dit btw-nummer is reeds geregistreerd op naam van ${existingVatConflict.bidderNumber}.`,
         });
         return;
       }
     }
 
-    if (existingByNumber) {
-      const isFloorPlaceholder =
-        !existingByNumber.email && existingByNumber.name.startsWith('Zaalbieder ');
-      if (isFloorPlaceholder) {
-        existingByNumber.name = name.slice(0, 80);
-        existingByNumber.companyName = companyName.slice(0, 120);
-        existingByNumber.vatNumber = normalizedVat;
-        existingByNumber.email = email.slice(0, 120);
-        existingByNumber.street = street.slice(0, 140);
-        existingByNumber.postalCode = postalCode.slice(0, 20);
-        existingByNumber.city = city.slice(0, 60);
-        existingByNumber.country = (country || 'België').slice(0, 60);
-        persistDB();
-        broadcastState('bidder_updated');
-        res.json({
-          bidder: {
-            bidderNumber: existingByNumber.bidderNumber,
-            city: existingByNumber.city,
-            registeredAt: existingByNumber.registeredAt,
-          },
-          existing: false,
-        });
-        return;
-      }
+    const existingByName = db.bidders.find(
+      (b) =>
+        b.bidderNumber.toLowerCase() === normalizedName.toLowerCase() ||
+        b.name.toLowerCase() === normalizedName.toLowerCase()
+    );
 
+    if (existingByName) {
       if (
-        existingByNumber.email &&
-        existingByNumber.email.toLowerCase() === email.toLowerCase()
+        existingByName.email &&
+        email &&
+        existingByName.email.toLowerCase() !== email.toLowerCase()
       ) {
-        res.json({
-          bidder: {
-            bidderNumber: existingByNumber.bidderNumber,
-            city: existingByNumber.city,
-            registeredAt: existingByNumber.registeredAt,
-          },
-          existing: true,
+        res.status(409).json({
+          error: `De naam "${normalizedName}" is al geregistreerd met een ander e-mailadres. Gebruik je e-mailadres bij "Al ingeschreven? Aanmelden".`,
         });
         return;
       }
 
-      res.status(409).json({
-        error: `Biednummer ${normalizedBidderNumber} is al ingeschreven. Ben jij dit? Gebruik dan "Al ingeschreven? Inloggen" met jouw biednummer.`,
+      if (!existingByName.name) existingByName.name = normalizedName;
+      if (companyName) existingByName.companyName = companyName.slice(0, 120);
+      if (normalizedVat) existingByName.vatNumber = normalizedVat;
+      if (email) existingByName.email = email.slice(0, 120);
+      if (street) existingByName.street = street.slice(0, 140);
+      if (postalCode) existingByName.postalCode = postalCode.slice(0, 20);
+      if (city) existingByName.city = city.slice(0, 60);
+      if (country) existingByName.country = country.slice(0, 60);
+      persistDB();
+      broadcastState('bidder_updated');
+      res.json({
+        bidder: {
+          bidderNumber: existingByName.bidderNumber,
+          city: existingByName.city,
+          registeredAt: existingByName.registeredAt,
+        },
+        existing: true,
       });
       return;
     }
 
     const bidder: BidderRecord = {
-      bidderNumber: normalizedBidderNumber,
-      name: name.slice(0, 80),
+      bidderNumber: normalizedName,
+      name: normalizedName,
       companyName: companyName.slice(0, 120),
       vatNumber: normalizedVat,
       email: email.slice(0, 120),
       street: street.slice(0, 140),
-      postalCode: postalCode.slice(0, 20),
+      postalCode: (postalCode || '3000').slice(0, 20),
       city: city.slice(0, 60),
-      country: (country || 'België').slice(0, 60),
+      country: country.slice(0, 60),
       registeredAt: new Date().toISOString(),
     };
 
@@ -835,12 +837,14 @@ async function startServer(): Promise<void> {
   });
 
   app.patch('/api/admin/bidders/:bidderNumber', requireAdmin, (req, res) => {
-    const normalizedNum = normalizeBidderInput(req.params.bidderNumber);
-    if (!normalizedNum) {
-      res.status(400).json({ error: 'Ongeldig biednummer.' });
+    const normalizedName = normalizePersonName(req.params.bidderNumber || '');
+    if (!normalizedName) {
+      res.status(400).json({ error: 'Ongeldige naam.' });
       return;
     }
-    const bidder = db.bidders.find((b) => b.bidderNumber === normalizedNum);
+    const bidder = db.bidders.find(
+      (b) => b.bidderNumber.toLowerCase() === normalizedName.toLowerCase()
+    );
     if (!bidder) {
       res.status(404).json({ error: 'Bieder niet gevonden.' });
       return;
@@ -932,30 +936,24 @@ async function startServer(): Promise<void> {
     const rawBidderNumber = typeof req.body?.bidderNumber === 'string' ? req.body.bidderNumber.trim() : '';
     const amount = Number(req.body?.amount);
     const isAdminCaller = verifyAdminFromRequest(req) !== null;
-    const requestedFloor = req.body?.source === 'floor';
-    if (!requestedFloor) {
-      res.status(403).json({
-        error: 'Online bieden via de website is uitgeschakeld. Bieden gebeurt uitsluitend live in de zaal in M Leuven.',
-      });
+    const rawSource = req.body?.source;
+    const isDeskBid = rawSource === 'floor' || rawSource === 'desk';
+
+    if (isDeskBid && !isAdminCaller) {
+      res.status(401).json({ error: 'Enkel een aangemelde beheerder kan via de Bieddesk bieden.' });
       return;
     }
-    if (!isAdminCaller) {
-      res.status(401).json({ error: 'Enkel de veilingmeester kan zaalbiedingen rechtstreeks ingeven.' });
-      return;
-    }
-    const source: 'qr' | 'floor' = 'floor';
-    const onSiteVerified = true;
+    const source: 'qr' | 'floor' | 'visitor' | 'desk' = isDeskBid
+      ? rawSource === 'floor'
+        ? 'floor'
+        : 'desk'
+      : rawSource === 'qr'
+        ? 'qr'
+        : 'visitor';
 
     if (db.auctionState.auctionClosed) {
       res.status(409).json({
-        error: 'De veiling is afgesloten door de veilingmeester. Er kunnen geen nieuwe biedingen meer worden uitgebracht.',
-      });
-      return;
-    }
-
-    if (!onSiteVerified) {
-      res.status(403).json({
-        error: 'Bieden kan uitsluitend ter plekke in M Leuven. Bevestig je aanwezigheid in de zaal.',
+        error: 'De stille veiling is afgesloten. Er kunnen geen nieuwe biedingen meer worden uitgebracht.',
       });
       return;
     }
@@ -975,25 +973,28 @@ async function startServer(): Promise<void> {
 
     if (!rawBidderNumber) {
       res.status(400).json({
-        error: 'Biednummer is verplicht om een bod uit te brengen (bijvoorbeeld #027).',
+        error: 'Vul jouw volledige naam in om een bod uit te brengen.',
       });
       return;
     }
 
-    const normalizedNumber = normalizeBidderInput(rawBidderNumber);
-    if (!normalizedNumber) {
+    const normalizedName = normalizePersonName(rawBidderNumber);
+    if (!normalizedName) {
       res.status(400).json({
-        error: 'Geef een geldig biedernummer in (bijvoorbeeld #027).',
+        error: 'Geef een geldige naam in (minstens 2 tekens).',
       });
       return;
     }
 
-    let bidder = db.bidders.find((b) => b.bidderNumber === normalizedNumber);
+    let bidder = db.bidders.find(
+      (b) =>
+        b.bidderNumber.toLowerCase() === normalizedName.toLowerCase() ||
+        b.name.toLowerCase() === normalizedName.toLowerCase()
+    );
     if (!bidder) {
-      // Biedernummers die ter plekke aan de balie in M Leuven uitgereikt werden
       bidder = {
-        bidderNumber: normalizedNumber,
-        name: `Zaalbieder ${normalizedNumber}`,
+        bidderNumber: normalizedName,
+        name: normalizedName,
         companyName: '',
         vatNumber: '',
         email: '',
@@ -1042,15 +1043,54 @@ async function startServer(): Promise<void> {
     artwork.bidCount += 1;
     artwork.updatedAt = nowIso;
 
-    if (db.auctionState.activeLotId === artwork.id && db.auctionState.hammerStage !== 'open') {
-      db.auctionState.hammerStage = 'open';
-      db.auctionState.updatedAt = nowIso;
-    }
-
     db.bids.unshift(newBid);
     persistDB();
     broadcastState('bid_placed');
     res.status(201).json({ bid: newBid, artwork });
+  });
+
+  app.post('/api/bids/:artworkId/undo', requireAdmin, (req, res) => {
+    const artwork = db.artworks.find((a) => a.id === req.params.artworkId);
+    if (!artwork) {
+      res.status(404).json({ error: 'Kunstwerk niet gevonden.' });
+      return;
+    }
+    const artworkBids = db.bids
+      .filter((b) => b.artworkId === artwork.id)
+      .sort((a, b) => b.amount - a.amount || b.createdAt.localeCompare(a.createdAt));
+
+    if (artworkBids.length === 0) {
+      res.status(404).json({ error: 'Er zijn geen biedingen om ongedaan te maken.' });
+      return;
+    }
+    const latestBid = artworkBids[0];
+    db.bids = db.bids.filter((b) => b.id !== latestBid.id);
+    const remaining = artworkBids.slice(1);
+    const prevTop = remaining[0] ?? null;
+
+    artwork.currentBid = prevTop ? prevTop.amount : 0;
+    artwork.highestBidderNumber = prevTop ? prevTop.bidderNumber : null;
+    artwork.bidCount = remaining.length;
+    artwork.updatedAt = new Date().toISOString();
+
+    persistDB();
+    broadcastState('bid_undone');
+    res.json({ deletedBidId: latestBid.id, artwork });
+  });
+
+  app.post('/api/artworks/award-leading', requireAdmin, (_req, res) => {
+    let awardedCount = 0;
+    const nowIso = new Date().toISOString();
+    for (const lot of db.artworks) {
+      if (lot.status === 'live' && lot.currentBid > 0 && lot.highestBidderNumber) {
+        lot.status = 'sold';
+        lot.updatedAt = nowIso;
+        awardedCount += 1;
+      }
+    }
+    persistDB();
+    broadcastState('lots_awarded');
+    res.json({ awardedCount });
   });
 
   app.post('/api/artworks', requireAdmin, (req, res) => {

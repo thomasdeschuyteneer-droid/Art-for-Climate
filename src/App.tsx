@@ -7,11 +7,10 @@ import { HomePage } from './components/HomePage';
 import { ArtworkGallery } from './components/ArtworkGallery';
 import { FavoritesView } from './components/FavoritesView';
 import { ArtworkDetail } from './components/ArtworkDetail';
-import { LiveRoom } from './components/LiveRoom';
 import { FloorplanView } from './components/FloorplanView';
-import { AuctioneerDashboard } from './components/AuctioneerDashboard';
 import { AdminPanel } from './components/AdminPanel';
 import { AdminAuthGate, AdminLoginModal } from './components/AdminAuthGate';
+import { BidderModal } from './components/BidderModal';
 
 function parseRouteFromLocation(): AppRoute {
   if (typeof window === 'undefined') return { view: 'home' };
@@ -25,12 +24,19 @@ function parseRouteFromLocation(): AppRoute {
     const id = decodeURIComponent(pathname.replace('/artwork/', '').split('/')[0]);
     if (id) return { view: 'artwork', artworkId: id };
   }
-  if (pathname === '/kunstwerken' || pathname === '/gallery') return { view: 'gallery' };
+  if (pathname === '/kunstwerken' || pathname === '/gallery' || pathname === '/live') {
+    return { view: 'gallery' };
+  }
   if (pathname === '/favorieten' || pathname === '/favorites') return { view: 'favorites' };
-  if (pathname === '/live') return { view: 'live' };
   if (pathname === '/floorplan' || pathname === '/grondplan') return { view: 'floorplan' };
-  if (pathname === '/auctioneer' || pathname === '/veilingmeester') return { view: 'auctioneer' };
-  if (pathname === '/admin' || pathname === '/beheer') return { view: 'admin' };
+  if (
+    pathname === '/admin' ||
+    pathname === '/beheer' ||
+    pathname === '/auctioneer' ||
+    pathname === '/veilingmeester'
+  ) {
+    return { view: 'admin' };
+  }
   return { view: 'home' };
 }
 
@@ -44,23 +50,25 @@ function routeToPath(route: AppRoute): string {
       return '/favorieten';
     case 'artwork':
       return `/artwork/${encodeURIComponent(route.artworkId)}`;
-    case 'live':
-      return '/live';
     case 'floorplan':
       return '/grondplan';
-    case 'auctioneer':
-      return '/veilingmeester';
     case 'admin':
       return '/beheer';
   }
 }
 
 function AuctionShell() {
-  const { isAdmin, logoutAdmin, favoriteIds, artworks, auctionState } = useAuction();
+  const {
+    isAdmin,
+    logoutAdmin,
+    favoriteIds,
+    artworks,
+    currentBidderName,
+  } = useAuction();
   const activeFavoritesCount = artworks.filter((a) => favoriteIds.includes(a.id)).length;
-  const isLiveActive = Boolean(auctionState?.isLiveSessionActive && !auctionState?.auctionClosed);
   const [route, setRoute] = useState<AppRoute>(() => parseRouteFromLocation());
   const [adminLoginOpen, setAdminLoginOpen] = useState(false);
+  const [bidderModalOpen, setBidderModalOpen] = useState(false);
 
   useEffect(() => {
     const onPopState = () => {
@@ -81,7 +89,7 @@ function AuctionShell() {
 
   const handleLogoutAdmin = () => {
     void logoutAdmin().then(() => {
-      if (route.view === 'admin' || route.view === 'auctioneer') {
+      if (route.view === 'admin') {
         navigate({ view: 'home' });
       }
     });
@@ -95,33 +103,38 @@ function AuctionShell() {
         isAdmin={isAdmin}
         onLogoutAdmin={handleLogoutAdmin}
         favoritesCount={activeFavoritesCount}
-        isLiveActive={isLiveActive}
+        currentBidderName={currentBidderName}
+        onOpenBidderModal={() => setBidderModalOpen(true)}
       />
 
       <main className="flex-1">
-        {route.view === 'home' && <HomePage onNavigate={navigate} />}
-        {route.view === 'gallery' && <ArtworkGallery onNavigate={navigate} />}
-        {route.view === 'favorites' && <FavoritesView onNavigate={navigate} />}
-        {route.view === 'artwork' && (
-          <ArtworkDetail artworkId={route.artworkId} onNavigate={navigate} />
+        {route.view === 'home' && (
+          <HomePage
+            onNavigate={navigate}
+            onOpenBidderModal={() => setBidderModalOpen(true)}
+          />
         )}
-        {route.view === 'live' && <LiveRoom onNavigate={navigate} />}
+        {route.view === 'gallery' && <ArtworkGallery onNavigate={navigate} />}
+        {route.view === 'favorites' && (
+          <FavoritesView
+            onNavigate={navigate}
+            onOpenBidderModal={() => setBidderModalOpen(true)}
+          />
+        )}
+        {route.view === 'artwork' && (
+          <ArtworkDetail
+            artworkId={route.artworkId}
+            onNavigate={navigate}
+            onOpenBidderModal={() => setBidderModalOpen(true)}
+          />
+        )}
         {route.view === 'floorplan' && <FloorplanView onNavigate={navigate} />}
-        {route.view === 'auctioneer' &&
-          (isAdmin ? (
-            <AuctioneerDashboard />
-          ) : (
-            <AdminAuthGate
-              targetLabel="Veilingmeester"
-              onBack={() => navigate({ view: 'home' })}
-            />
-          ))}
         {route.view === 'admin' &&
           (isAdmin ? (
             <AdminPanel />
           ) : (
             <AdminAuthGate
-              targetLabel="Beheer"
+              targetLabel="Beheer & Bieddesk"
               onBack={() => navigate({ view: 'home' })}
             />
           ))}
@@ -140,7 +153,7 @@ function AuctionShell() {
                 Art for Climate · Leuven 2030
               </p>
               <p className="mt-0.5 font-semibold text-[#363E49]">
-                Meer kunst, meer toekomst
+                Meer kunst, meer toekomst · Stille veiling
               </p>
               <p className="mt-0.5">
                 M Leuven, Leopold Vanderkelenstraat 28, 3000 Leuven · Ten voordele van het Leuvens Klimaatfonds
@@ -172,13 +185,6 @@ function AuctionShell() {
             </button>
             <button
               type="button"
-              onClick={() => navigate({ view: 'live' })}
-              className="hover:text-[#19706D] cursor-pointer"
-            >
-              Live veiling
-            </button>
-            <button
-              type="button"
               onClick={() => navigate({ view: 'floorplan' })}
               className="hover:text-[#19706D] cursor-pointer"
             >
@@ -188,17 +194,10 @@ function AuctionShell() {
               <>
                 <button
                   type="button"
-                  onClick={() => navigate({ view: 'auctioneer' })}
-                  className="hover:text-[#19706D] cursor-pointer"
-                >
-                  Veilingmeester
-                </button>
-                <button
-                  type="button"
                   onClick={() => navigate({ view: 'admin' })}
                   className="hover:text-[#19706D] cursor-pointer"
                 >
-                  Beheer
+                  Beheer &amp; Bieddesk
                 </button>
                 <button
                   type="button"
@@ -227,7 +226,14 @@ function AuctionShell() {
         onNavigate={navigate}
         isAdmin={isAdmin}
         favoritesCount={activeFavoritesCount}
-        isLiveActive={isLiveActive}
+      />
+      <BidderModal
+        open={bidderModalOpen}
+        onClose={() => setBidderModalOpen(false)}
+        onNavigateFavorites={() => {
+          setBidderModalOpen(false);
+          navigate({ view: 'favorites' });
+        }}
       />
       <AdminLoginModal
         open={adminLoginOpen}

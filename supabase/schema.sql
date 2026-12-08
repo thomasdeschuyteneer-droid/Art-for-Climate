@@ -4,12 +4,18 @@
 -- 1. Beheerders-allowlist (enkel e-mailadressen in deze tabel krijgen schrijfrechten)
 CREATE TABLE IF NOT EXISTS public.admin_users (
   email TEXT PRIMARY KEY,
+  role TEXT NOT NULL DEFAULT 'editor' CHECK (role IN ('owner', 'editor')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-INSERT INTO public.admin_users (email)
-VALUES ('thomas.deschuyteneer@leuven.be')
-ON CONFLICT (email) DO NOTHING;
+ALTER TABLE public.admin_users
+  ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'editor';
+
+INSERT INTO public.admin_users (email, role)
+VALUES
+  ('thomas.deschuyteneer07@gmail.com', 'owner'),
+  ('thomas.deschuyteneer@leuven.be', 'editor')
+ON CONFLICT (email) DO UPDATE SET role = EXCLUDED.role;
 
 -- Helperfunctie om beheerdersrechten te controleren via JWT e-mail
 CREATE OR REPLACE FUNCTION public.is_auction_admin()
@@ -74,7 +80,7 @@ VALUES (
   180,
   NULL,
   180,
-  'Welkom in M Leuven. Ontdek alle kunstwerken gemixed in Antichambre Deel 1 en 2, bewaar je favorieten en bied op 16 december live in het Forum ten voordele van het Leuvens Klimaatfonds.',
+  'Welkom in M Leuven. Ontdek alle kunstwerken gemixed in Antichambre Deel 1 en 2, vul jouw naam in en breng rechtstreeks een bod uit in de stille veiling ten voordele van het Leuvens Klimaatfonds.',
   'LEUVEN2030_catalogus_kunstveiling_v12.pdf'
 )
 ON CONFLICT (id) DO NOTHING;
@@ -108,7 +114,7 @@ CREATE TABLE IF NOT EXISTS public.artworks (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 4. Zaalbiedingen (uitsluitend via veilingmeester/beheer in de zaal; online bieden geblokkeerd)
+-- 4. Biedingen (zowel rechtstreeks door bezoekers in de stille veiling als via de Bieddesk)
 CREATE TABLE IF NOT EXISTS public.bids (
   id TEXT PRIMARY KEY,
   artwork_id TEXT NOT NULL REFERENCES public.artworks(id) ON DELETE CASCADE,
@@ -116,9 +122,12 @@ CREATE TABLE IF NOT EXISTS public.bids (
   artwork_title TEXT NOT NULL DEFAULT '',
   bidder_number TEXT NOT NULL,
   amount INTEGER NOT NULL CHECK (amount > 0 AND amount <= 1000000),
-  source TEXT NOT NULL DEFAULT 'floor' CHECK (source = 'floor'),
+  source TEXT NOT NULL DEFAULT 'visitor' CHECK (source IN ('floor', 'qr', 'visitor', 'desk')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.bids DROP CONSTRAINT IF EXISTS bids_source_check;
+ALTER TABLE public.bids ADD CONSTRAINT bids_source_check CHECK (source IN ('floor', 'qr', 'visitor', 'desk'));
 
 -- 5. Vertrouwelijke facturatiegegevens van bieders (enkel toegankelijk voor beheerder)
 CREATE TABLE IF NOT EXISTS public.bidders (
@@ -211,7 +220,7 @@ CREATE POLICY "organizer_settings_admin_all" ON public.organizer_settings
   USING (public.is_auction_admin())
   WITH CHECK (public.is_auction_admin());
 
--- 8. Atomische RPC voor zaalbiedingen door de veilingmeester
+-- 8. Atomische RPC voor biedingen aan de balie / bieddesk (op naam van persoon)
 CREATE OR REPLACE FUNCTION public.place_floor_bid(
   p_artwork_id TEXT,
   p_bidder_number TEXT,
@@ -228,14 +237,20 @@ DECLARE
   v_bid public.bids%ROWTYPE;
   v_now TIMESTAMPTZ := now();
   v_bid_id TEXT := 'bid-' || extract(epoch from v_now)::bigint || '-' || substr(md5(random()::text), 1, 6);
+  v_clean_name TEXT := left(trim(regexp_replace(COALESCE(p_bidder_number, ''), '\s+', ' ', 'g')), 80);
+  v_matched_key TEXT;
 BEGIN
   IF NOT public.is_auction_admin() THEN
-    RAISE EXCEPTION 'Enkel de aangemelde veilingmeester kan zaalbiedingen registreren.';
+    RAISE EXCEPTION 'Enkel een aangemelde beheerder kan biedingen via de Bieddesk registreren.';
+  END IF;
+
+  IF length(v_clean_name) < 2 THEN
+    RAISE EXCEPTION 'Vul de naam van de bieder in.';
   END IF;
 
   SELECT * INTO v_state FROM public.auction_state WHERE id = 'main';
   IF v_state.auction_closed THEN
-    RAISE EXCEPTION 'De veiling is afgesloten door de veilingmeester.';
+    RAISE EXCEPTION 'De stille veiling is afgesloten.';
   END IF;
 
   SELECT * INTO v_lot FROM public.artworks WHERE id = p_artwork_id FOR UPDATE;
@@ -255,9 +270,17 @@ BEGIN
     RAISE EXCEPTION 'Het openingsbod bedraagt minstens %.', v_lot.starting_bid;
   END IF;
 
-  INSERT INTO public.bidders (bidder_number, name, city, postal_code, country, registered_at)
-  VALUES (p_bidder_number, 'Zaalbieder ' || p_bidder_number, 'Leuven', '3000', 'België', v_now)
-  ON CONFLICT (bidder_number) DO NOTHING;
+  SELECT bidder_number INTO v_matched_key
+  FROM public.bidders
+  WHERE lower(bidder_number) = lower(v_clean_name) OR lower(name) = lower(v_clean_name)
+  LIMIT 1;
+
+  IF v_matched_key IS NULL THEN
+    v_matched_key := v_clean_name;
+    INSERT INTO public.bidders (bidder_number, name, city, postal_code, country, registered_at)
+    VALUES (v_matched_key, v_clean_name, 'Leuven', '3000', 'België', v_now)
+    ON CONFLICT (bidder_number) DO NOTHING;
+  END IF;
 
   INSERT INTO public.bids (id, artwork_id, lot_number, artwork_title, bidder_number, amount, source, created_at)
   VALUES (
@@ -265,7 +288,7 @@ BEGIN
     v_lot.id,
     v_lot.lot_number,
     CASE WHEN v_lot.title <> '' THEN v_lot.title ELSE v_lot.artist END,
-    p_bidder_number,
+    v_matched_key,
     p_amount,
     'floor',
     v_now
@@ -275,7 +298,7 @@ BEGIN
   UPDATE public.artworks
   SET
     current_bid = p_amount,
-    highest_bidder_number = p_bidder_number,
+    highest_bidder_number = v_matched_key,
     bid_count = v_lot.bid_count + 1,
     updated_at = v_now
   WHERE id = v_lot.id
@@ -322,6 +345,333 @@ BEGIN
     lot_timer_remaining_seconds = lot_duration_seconds,
     updated_at = now()
   WHERE id = 'main';
+END;
+$$;
+
+-- 9b. Stille veiling: bieder inschrijven op naam zonder privégegevens publiek te lekken
+CREATE OR REPLACE FUNCTION public.register_silent_bidder(
+  p_bidder_number TEXT DEFAULT '',
+  p_name TEXT DEFAULT '',
+  p_company_name TEXT DEFAULT '',
+  p_vat_number TEXT DEFAULT '',
+  p_email TEXT DEFAULT '',
+  p_street TEXT DEFAULT '',
+  p_postal_code TEXT DEFAULT '3000',
+  p_city TEXT DEFAULT 'Leuven',
+  p_country TEXT DEFAULT 'België'
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_final_name TEXT := left(trim(regexp_replace(COALESCE(NULLIF(trim(p_name), ''), p_bidder_number, ''), '\s+', ' ', 'g')), 80);
+  v_clean_email TEXT := left(trim(COALESCE(p_email, '')), 120);
+  v_clean_vat TEXT := trim(COALESCE(p_vat_number, ''));
+  v_existing public.bidders%ROWTYPE;
+  v_email_owner TEXT;
+  v_vat_owner TEXT;
+  v_now TIMESTAMPTZ := now();
+BEGIN
+  IF length(v_final_name) < 2 THEN
+    RAISE EXCEPTION 'Vul je voor- en achternaam in.';
+  END IF;
+
+  IF v_clean_email <> '' AND v_clean_email !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' THEN
+    RAISE EXCEPTION 'Vul een geldig e-mailadres in.';
+  END IF;
+
+  IF v_clean_email <> '' THEN
+    SELECT bidder_number INTO v_email_owner
+    FROM public.bidders
+    WHERE lower(email) = lower(v_clean_email)
+      AND lower(bidder_number) <> lower(v_final_name)
+    LIMIT 1;
+
+    IF v_email_owner IS NOT NULL THEN
+      RETURN jsonb_build_object(
+        'bidderNumber', v_email_owner,
+        'name', v_email_owner,
+        'city', COALESCE(NULLIF(trim(p_city), ''), 'Leuven'),
+        'registeredAt', v_now
+      );
+    END IF;
+  END IF;
+
+  IF v_clean_vat <> '' THEN
+    SELECT bidder_number INTO v_vat_owner
+    FROM public.bidders
+    WHERE vat_number = v_clean_vat
+      AND lower(bidder_number) <> lower(v_final_name)
+    LIMIT 1;
+    IF v_vat_owner IS NOT NULL THEN
+      RAISE EXCEPTION 'Dit btw-nummer is reeds geregistreerd op naam van %.', v_vat_owner;
+    END IF;
+  END IF;
+
+  SELECT * INTO v_existing
+  FROM public.bidders
+  WHERE lower(bidder_number) = lower(v_final_name)
+     OR lower(name) = lower(v_final_name)
+  LIMIT 1;
+
+  IF FOUND THEN
+    IF v_existing.email <> '' AND v_clean_email <> '' AND lower(v_existing.email) <> lower(v_clean_email) THEN
+      RAISE EXCEPTION 'De naam "%" is al geregistreerd met een ander e-mailadres. Gebruik je e-mailadres om aan te melden of voeg een tweede voornaam toe.', v_final_name;
+    END IF;
+
+    UPDATE public.bidders
+    SET
+      name = CASE WHEN v_existing.name = '' THEN v_final_name ELSE v_existing.name END,
+      company_name = COALESCE(NULLIF(left(trim(COALESCE(p_company_name, '')), 120), ''), v_existing.company_name),
+      vat_number = COALESCE(NULLIF(v_clean_vat, ''), v_existing.vat_number),
+      email = COALESCE(NULLIF(v_clean_email, ''), v_existing.email),
+      street = COALESCE(NULLIF(left(trim(COALESCE(p_street, '')), 140), ''), v_existing.street),
+      postal_code = COALESCE(NULLIF(left(trim(COALESCE(p_postal_code, '')), 20), ''), v_existing.postal_code),
+      city = COALESCE(NULLIF(left(trim(COALESCE(p_city, '')), 60), ''), v_existing.city),
+      country = COALESCE(NULLIF(left(trim(COALESCE(p_country, '')), 60), ''), v_existing.country)
+    WHERE bidder_number = v_existing.bidder_number
+    RETURNING * INTO v_existing;
+  ELSE
+    INSERT INTO public.bidders (
+      bidder_number, name, company_name, vat_number, email,
+      street, postal_code, city, country, registered_at
+    )
+    VALUES (
+      v_final_name,
+      v_final_name,
+      left(trim(COALESCE(p_company_name, '')), 120),
+      v_clean_vat,
+      v_clean_email,
+      left(trim(COALESCE(p_street, '')), 140),
+      COALESCE(NULLIF(left(trim(COALESCE(p_postal_code, '')), 20), ''), '3000'),
+      COALESCE(NULLIF(left(trim(COALESCE(p_city, '')), 60), ''), 'Leuven'),
+      COALESCE(NULLIF(left(trim(COALESCE(p_country, '')), 60), ''), 'België'),
+      v_now
+    )
+    RETURNING * INTO v_existing;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'bidderNumber', v_existing.bidder_number,
+    'name', v_existing.name,
+    'city', v_existing.city,
+    'registeredAt', v_existing.registered_at
+  );
+END;
+$$;
+
+-- 9c. Stille veiling: controleer of persoon reeds ingeschreven is (op naam of e-mail)
+CREATE OR REPLACE FUNCTION public.check_bidder_exists(p_bidder_number TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean TEXT := trim(regexp_replace(COALESCE(p_bidder_number, ''), '\s+', ' ', 'g'));
+  v_row public.bidders%ROWTYPE;
+BEGIN
+  IF length(v_clean) < 2 THEN
+    RETURN jsonb_build_object('exists', false);
+  END IF;
+
+  SELECT * INTO v_row
+  FROM public.bidders
+  WHERE lower(bidder_number) = lower(v_clean)
+     OR lower(name) = lower(v_clean)
+     OR (v_clean LIKE '%@%' AND lower(email) = lower(v_clean))
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('exists', false, 'bidderNumber', v_clean);
+  END IF;
+
+  RETURN jsonb_build_object(
+    'exists', true,
+    'bidderNumber', v_row.bidder_number,
+    'name', COALESCE(NULLIF(v_row.name, ''), v_row.bidder_number),
+    'city', v_row.city,
+    'registeredAt', v_row.registered_at
+  );
+END;
+$$;
+
+-- 9d. Stille veiling: atomisch bod plaatsen door bezoeker of Bieddesk (op naam)
+CREATE OR REPLACE FUNCTION public.place_silent_bid(
+  p_artwork_id TEXT,
+  p_bidder_number TEXT,
+  p_amount INTEGER,
+  p_source TEXT DEFAULT 'visitor'
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_state public.auction_state%ROWTYPE;
+  v_lot public.artworks%ROWTYPE;
+  v_bid public.bids%ROWTYPE;
+  v_now TIMESTAMPTZ := now();
+  v_bid_id TEXT := 'bid-' || extract(epoch from v_now)::bigint || '-' || substr(md5(random()::text), 1, 6);
+  v_source TEXT := COALESCE(NULLIF(trim(p_source), ''), 'visitor');
+  v_clean_name TEXT := left(trim(regexp_replace(COALESCE(p_bidder_number, ''), '\s+', ' ', 'g')), 80);
+  v_matched_key TEXT;
+BEGIN
+  IF v_source NOT IN ('visitor', 'qr', 'desk', 'floor') THEN
+    RAISE EXCEPTION 'Ongeldig biedkanaal.';
+  END IF;
+
+  IF v_source IN ('desk', 'floor') AND NOT public.is_auction_admin() THEN
+    RAISE EXCEPTION 'Enkel een aangemelde beheerder kan via de Bieddesk registreren.';
+  END IF;
+
+  IF length(v_clean_name) < 2 THEN
+    RAISE EXCEPTION 'Vul jouw volledige naam in om te kunnen bieden.';
+  END IF;
+
+  SELECT * INTO v_state FROM public.auction_state WHERE id = 'main';
+  IF v_state.auction_closed THEN
+    RAISE EXCEPTION 'De stille veiling is afgesloten. Er kunnen geen biedingen meer geplaatst worden.';
+  END IF;
+
+  SELECT * INTO v_lot FROM public.artworks WHERE id = p_artwork_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Kunstwerk niet gevonden.';
+  END IF;
+
+  IF v_lot.status <> 'live' THEN
+    RAISE EXCEPTION 'Biedingen zijn gesloten voor Lot %.', v_lot.lot_number;
+  END IF;
+
+  IF p_amount IS NULL OR p_amount <= v_lot.current_bid OR p_amount > 1000000 THEN
+    RAISE EXCEPTION 'Jouw bod moet strikt hoger zijn dan het huidige bod (€ %).', v_lot.current_bid;
+  END IF;
+
+  IF v_lot.bid_count = 0 AND p_amount < v_lot.starting_bid THEN
+    RAISE EXCEPTION 'Het openingsbod bedraagt minstens € %.', v_lot.starting_bid;
+  END IF;
+
+  SELECT bidder_number INTO v_matched_key
+  FROM public.bidders
+  WHERE lower(bidder_number) = lower(v_clean_name)
+     OR lower(name) = lower(v_clean_name)
+  LIMIT 1;
+
+  IF v_matched_key IS NULL THEN
+    v_matched_key := v_clean_name;
+    INSERT INTO public.bidders (bidder_number, name, city, postal_code, country, registered_at)
+    VALUES (v_matched_key, v_clean_name, 'Leuven', '3000', 'België', v_now)
+    ON CONFLICT (bidder_number) DO NOTHING;
+  END IF;
+
+  INSERT INTO public.bids (id, artwork_id, lot_number, artwork_title, bidder_number, amount, source, created_at)
+  VALUES (
+    v_bid_id,
+    v_lot.id,
+    v_lot.lot_number,
+    CASE WHEN v_lot.title <> '' THEN v_lot.title ELSE v_lot.artist END,
+    v_matched_key,
+    p_amount,
+    v_source,
+    v_now
+  )
+  RETURNING * INTO v_bid;
+
+  UPDATE public.artworks
+  SET
+    current_bid = p_amount,
+    highest_bidder_number = v_matched_key,
+    bid_count = v_lot.bid_count + 1,
+    updated_at = v_now
+  WHERE id = v_lot.id
+  RETURNING * INTO v_lot;
+
+  RETURN jsonb_build_object(
+    'bid', to_jsonb(v_bid),
+    'artwork', to_jsonb(v_lot)
+  );
+END;
+$$;
+
+-- 9e. Beheer Bieddesk: laatste bod op een kunstwerk ongedaan maken
+CREATE OR REPLACE FUNCTION public.cancel_last_bid(p_artwork_id TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_last_bid public.bids%ROWTYPE;
+  v_prev_bid public.bids%ROWTYPE;
+  v_lot public.artworks%ROWTYPE;
+  v_remaining_count INTEGER := 0;
+  v_now TIMESTAMPTZ := now();
+BEGIN
+  IF NOT public.is_auction_admin() THEN
+    RAISE EXCEPTION 'Beheerderstoegang vereist.';
+  END IF;
+
+  SELECT * INTO v_last_bid
+  FROM public.bids
+  WHERE artwork_id = p_artwork_id
+  ORDER BY amount DESC, created_at DESC
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Er zijn geen biedingen om ongedaan te maken voor dit kunstwerk.';
+  END IF;
+
+  DELETE FROM public.bids WHERE id = v_last_bid.id;
+
+  SELECT COUNT(*) INTO v_remaining_count
+  FROM public.bids
+  WHERE artwork_id = p_artwork_id;
+
+  SELECT * INTO v_prev_bid
+  FROM public.bids
+  WHERE artwork_id = p_artwork_id
+  ORDER BY amount DESC, created_at DESC
+  LIMIT 1;
+
+  UPDATE public.artworks
+  SET
+    current_bid = COALESCE(v_prev_bid.amount, 0),
+    highest_bidder_number = v_prev_bid.bidder_number,
+    bid_count = v_remaining_count,
+    updated_at = v_now
+  WHERE id = p_artwork_id
+  RETURNING * INTO v_lot;
+
+  RETURN jsonb_build_object(
+    'deletedBidId', v_last_bid.id,
+    'artwork', to_jsonb(v_lot)
+  );
+END;
+$$;
+
+-- 9f. Beheer Bieddesk: alle werken met een hoogste bod toewijzen
+CREATE OR REPLACE FUNCTION public.award_all_leading_lots()
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_count INTEGER := 0;
+BEGIN
+  IF NOT public.is_auction_admin() THEN
+    RAISE EXCEPTION 'Beheerderstoegang vereist.';
+  END IF;
+
+  UPDATE public.artworks
+  SET status = 'sold', updated_at = now()
+  WHERE status = 'live' AND current_bid > 0 AND highest_bidder_number IS NOT NULL;
+
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
 END;
 $$;
 
@@ -386,7 +736,8 @@ GRANT SELECT ON public.auction_state, public.artworks TO anon, authenticated;
 GRANT SELECT ON public.admin_users TO authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.auction_state, public.artworks TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.bids, public.bidders, public.organizer_settings TO authenticated;
-GRANT EXECUTE ON FUNCTION public.is_auction_admin(), public.place_floor_bid(TEXT, TEXT, INTEGER), public.reset_auction_live() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.register_silent_bidder(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT), public.check_bidder_exists(TEXT), public.place_silent_bid(TEXT, TEXT, INTEGER, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.is_auction_admin(), public.place_floor_bid(TEXT, TEXT, INTEGER), public.reset_auction_live(), public.cancel_last_bid(TEXT), public.award_all_leading_lots() TO authenticated;
 
 -- 12. Supabase Realtime inschakelen voor live synchronisatie
 DO $$

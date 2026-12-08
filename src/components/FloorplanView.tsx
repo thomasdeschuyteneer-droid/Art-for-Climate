@@ -17,10 +17,6 @@ export function FloorplanView({ onNavigate }: FloorplanViewProps) {
   const { artworks, auctionState } = useAuction();
   const [selectedRoom, setSelectedRoom] = useState<string>('Alle zalen');
 
-  const isLiveActive = Boolean(
-    auctionState?.isLiveSessionActive && !auctionState?.auctionClosed
-  );
-
   const roomCounts = useMemo(() => {
     const counts: Record<string, number> = {
       'Antichambre Deel 1': 0,
@@ -78,7 +74,7 @@ export function FloorplanView({ onNavigate }: FloorplanViewProps) {
             Grondplan
           </h1>
           <p className="text-sm text-[#5D6C7B] mt-2 max-w-2xl">
-            Werken in Antichambre Deel 1 &amp; 2 · Live veiling in het Forum.
+            Werken in Antichambre Deel 1 &amp; 2 · Stille veiling &amp; Bieddesk in het Forum.
           </p>
         </div>
 
@@ -98,7 +94,7 @@ export function FloorplanView({ onNavigate }: FloorplanViewProps) {
         </div>
       )}
 
-      {/* Interactieve L-vormige plattegrond: Antichambre Deel 1 -> Antichambre Deel 2 -> Forum */}
+      {/* Interactieve L-vormige plattegrond: Antichambre Deel 1 -> Antichambre Deel 2 -> Forum (Stille veiling & Bieddesk) */}
       <div className="border border-[#E5E5E5] rounded-2xl bg-white p-5 sm:p-8 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <h2 className="font-display text-xl font-bold text-[#19706D]">
@@ -179,30 +175,24 @@ export function FloorplanView({ onNavigate }: FloorplanViewProps) {
             <div className="lg:col-span-7 rounded-xl border-2 border-[#1E5941]/40 bg-[#F0F3E1]/50 p-5 flex flex-col justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#1E5941]/20">
-                  <h3 className="font-display text-lg font-bold text-[#1E5941] inline-flex items-center gap-2">
-                    {isLiveActive && (
-                      <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
-                      </span>
-                    )}
-                    <span>Forum · Live veiling</span>
+                  <h3 className="font-display text-lg font-bold text-[#1E5941]">
+                    Forum · Stille veiling &amp; Bieddesk
                   </h3>
                   <span className="font-mono text-xs font-bold text-[#1E5941]">
                     16 dec · 16:00
                   </span>
                 </div>
                 <p className="text-sm text-[#363E49] mt-3 leading-relaxed">
-                  Hier vindt uitsluitend de live veiling plaats. Alle kunstwerken zijn vooraf te bezichtigen in Antichambre Deel 1 en 2.
+                  Bezoekers bieden rechtstreeks via de catalogus op elk kunstwerk of laten hun bod registreren aan de Bieddesk in het Forum.
                 </p>
               </div>
               <div className="flex justify-end">
                 <button
                   type="button"
-                  onClick={() => onNavigate({ view: 'live' })}
+                  onClick={() => onNavigate({ view: 'gallery' })}
                   className="min-h-[40px] px-4 py-2 rounded-[10px] bg-[#1E5941] hover:bg-[#19706D] text-white text-xs font-bold transition-colors cursor-pointer"
                 >
-                  Ga naar Live veiling
+                  Ga naar kunstwerken
                 </button>
               </div>
             </div>
@@ -216,42 +206,47 @@ export function FloorplanView({ onNavigate }: FloorplanViewProps) {
           {selectedRoom} ({visibleArtworks.length})
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {visibleArtworks.map((lot) => (
-            <div
-              key={lot.id}
-              onClick={() => onNavigate({ view: 'artwork', artworkId: lot.id })}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onNavigate({ view: 'artwork', artworkId: lot.id });
-                }
-              }}
-              className="text-left border border-[#E5E5E5] rounded-2xl p-5 bg-white hover:border-[#19706D] transition-colors cursor-pointer flex flex-col justify-between"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-mono text-xs text-[#19706D] font-bold tabular-nums">
-                    {formatLotNumber(lot.lotNumber)} · {lot.galleryRoom}
-                  </p>
-                  <FavoriteButton artworkId={lot.id} lotNumber={lot.lotNumber} />
+          {visibleArtworks.map((lot) => {
+            const hasBid = lot.currentBid > 0;
+            return (
+              <div
+                key={lot.id}
+                onClick={() => onNavigate({ view: 'artwork', artworkId: lot.id })}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onNavigate({ view: 'artwork', artworkId: lot.id });
+                  }
+                }}
+                className="text-left border border-[#E5E5E5] rounded-2xl p-5 bg-white hover:border-[#19706D] transition-colors cursor-pointer flex flex-col justify-between"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-mono text-xs text-[#19706D] font-bold tabular-nums">
+                      {formatLotNumber(lot.lotNumber)} · {lot.galleryRoom}
+                    </p>
+                    <FavoriteButton artworkId={lot.id} lotNumber={lot.lotNumber} />
+                  </div>
+                  <h3 className="font-display text-lg font-bold text-[#363E49] mt-1">
+                    {lot.title || lot.artist}
+                  </h3>
+                  {lot.title && (
+                    <p className="text-sm text-[#5D6C7B] mt-0.5">{lot.artist}</p>
+                  )}
                 </div>
-                <h3 className="font-display text-lg font-bold text-[#363E49] mt-1">
-                  {lot.title || lot.artist}
-                </h3>
-                {lot.title && (
-                  <p className="text-sm text-[#5D6C7B] mt-0.5">{lot.artist}</p>
-                )}
+                <div className="mt-4 pt-3 border-t border-[#E5E5E5] flex items-center justify-between text-xs">
+                  <span className="text-[#5D6C7B] uppercase tracking-wider">
+                    {hasBid ? 'Huidig bod' : 'Startprijs'}
+                  </span>
+                  <span className="font-mono font-bold text-[#19706D] tabular-nums">
+                    {formatEuro(hasBid ? lot.currentBid : lot.startingBid)}
+                  </span>
+                </div>
               </div>
-              <div className="mt-4 pt-3 border-t border-[#E5E5E5] flex items-center justify-between text-xs">
-                <span className="text-[#5D6C7B] uppercase tracking-wider">Startprijs</span>
-                <span className="font-mono font-bold text-[#19706D] tabular-nums">
-                  {formatEuro(lot.startingBid)}
-                </span>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

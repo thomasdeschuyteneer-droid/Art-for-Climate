@@ -65,7 +65,7 @@ export function InvoiceModal({
       className="fixed inset-0 z-50 flex items-start justify-center bg-[#363E49]/50 backdrop-blur-xs p-0 sm:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
-      aria-label={`Factuur voor bieder ${bidder.bidderNumber}`}
+      aria-label={`Factuur voor ${bidder.name || bidder.bidderNumber}`}
     >
       <div className="w-full max-w-4xl bg-white sm:rounded-2xl border border-[#E5E5E5] shadow-2xl my-0 sm:my-4 overflow-hidden">
         {/* Actiebalk (niet zichtbaar bij afdrukken) */}
@@ -166,8 +166,8 @@ export function InvoiceModal({
                   <dd className="font-mono text-[#363E49] tabular-nums">{formatDateBelgian(dueDate)}</dd>
                 </div>
                 <div className="flex sm:justify-end gap-3">
-                  <dt className="text-[#5D6C7B]">Biednummer:</dt>
-                  <dd className="font-mono font-bold text-[#1E5941] tabular-nums">{bidder.bidderNumber}</dd>
+                  <dt className="text-[#5D6C7B]">Koper / Bieder:</dt>
+                  <dd className="font-bold text-[#1E5941]">{bidder.name || bidder.bidderNumber}</dd>
                 </div>
               </dl>
             </div>
@@ -294,7 +294,7 @@ export function InvoiceModal({
               ) : (
                 ' op het rekeningnummer van Leuven Klimaatneutraal 2030 vzw'
               )}{' '}
-              met als mededeling <strong className="font-mono text-[#363E49]">{invoiceNumber} · Bieder {bidder.bidderNumber}</strong>.
+              met als mededeling <strong className="font-mono text-[#363E49]">{invoiceNumber} · {bidder.name || bidder.bidderNumber}</strong>.
             </p>
             <p>
               Op facturen van {organizerSettings.legalName} zijn de Belgische wettelijke bepalingen en de algemene veilingsvoorwaarden van Art for Climate van toepassing. Elk geschil valt onder de uitsluitende bevoegdheid van de rechtbanken van het gerechtelijk arrondissement Leuven.
