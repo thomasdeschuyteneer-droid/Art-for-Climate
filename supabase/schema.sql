@@ -151,6 +151,9 @@ CREATE TABLE IF NOT EXISTS public.bidders (
 );
 
 ALTER TABLE public.bidders ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.bidders ADD COLUMN IF NOT EXISTS pin_salt TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.bidders ADD COLUMN IF NOT EXISTS pin_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.bidders ADD COLUMN IF NOT EXISTS session_token TEXT NOT NULL DEFAULT '';
 
 -- 6. Organisatorinstellingen voor facturatie (enkel beheerder)
 CREATE TABLE IF NOT EXISTS public.organizer_settings (
@@ -357,9 +360,10 @@ BEGIN
 END;
 $$;
 
--- 9b. Veiling: bieder inschrijven op naam zonder privégegevens publiek te lekken
+-- 9b. Veiling: bieder inschrijven op naam + persoonlijke 4-cijferige code zonder privégegevens publiek te lekken
 DROP FUNCTION IF EXISTS public.register_silent_bidder(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.register_silent_bidder(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.register_silent_bidder(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT);
 
 CREATE OR REPLACE FUNCTION public.register_silent_bidder(
   p_bidder_number TEXT DEFAULT '',
@@ -371,7 +375,8 @@ CREATE OR REPLACE FUNCTION public.register_silent_bidder(
   p_street TEXT DEFAULT '',
   p_postal_code TEXT DEFAULT '',
   p_city TEXT DEFAULT '',
-  p_country TEXT DEFAULT 'België'
+  p_country TEXT DEFAULT 'België',
+  p_pin TEXT DEFAULT ''
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -387,6 +392,10 @@ DECLARE
   v_clean_city TEXT := left(trim(COALESCE(p_city, '')), 60);
   v_clean_country TEXT := COALESCE(NULLIF(left(trim(COALESCE(p_country, '')), 60), ''), 'België');
   v_clean_vat TEXT := trim(COALESCE(p_vat_number, ''));
+  v_clean_pin TEXT := trim(COALESCE(p_pin, ''));
+  v_salt TEXT;
+  v_pin_hash TEXT;
+  v_session_token TEXT;
   v_existing public.bidders%ROWTYPE;
   v_email_owner TEXT;
   v_vat_owner TEXT;
@@ -408,28 +417,19 @@ BEGIN
     RAISE EXCEPTION 'Vul jouw volledige adres (straat, huisnummer, postcode en gemeente) in.';
   END IF;
 
+  IF v_clean_pin !~ '^\d{4}$' THEN
+    RAISE EXCEPTION 'Kies een persoonlijke 4-cijferige code (precies 4 cijfers).';
+  END IF;
+
   SELECT bidder_number INTO v_email_owner
   FROM public.bidders
   WHERE lower(email) = lower(v_clean_email)
     AND lower(bidder_number) <> lower(v_final_name)
+    AND lower(name) <> lower(v_final_name)
   LIMIT 1;
 
   IF v_email_owner IS NOT NULL THEN
-    UPDATE public.bidders
-    SET
-      phone = COALESCE(NULLIF(v_clean_phone, ''), phone),
-      street = COALESCE(NULLIF(v_clean_street, ''), street),
-      postal_code = COALESCE(NULLIF(v_clean_postal, ''), postal_code),
-      city = COALESCE(NULLIF(v_clean_city, ''), city),
-      country = COALESCE(NULLIF(v_clean_country, ''), country)
-    WHERE bidder_number = v_email_owner;
-
-    RETURN jsonb_build_object(
-      'bidderNumber', v_email_owner,
-      'name', v_email_owner,
-      'city', v_clean_city,
-      'registeredAt', v_now
-    );
+    RAISE EXCEPTION 'Dit e-mailadres is reeds geregistreerd op een andere naam. Gebruik "Al ingeschreven? Aanmelden" met jouw geregistreerde naam en 4-cijferige code.';
   END IF;
 
   IF v_clean_vat <> '' THEN
@@ -450,8 +450,23 @@ BEGIN
   LIMIT 1;
 
   IF FOUND THEN
-    IF v_existing.email <> '' AND v_clean_email <> '' AND lower(v_existing.email) <> lower(v_clean_email) THEN
-      RAISE EXCEPTION 'De naam "%" is al geregistreerd met een ander e-mailadres. Gebruik je e-mailadres om aan te melden of voeg een tweede voornaam toe.', v_final_name;
+    IF COALESCE(v_existing.pin_hash, '') <> '' THEN
+      IF encode(sha256(convert_to(COALESCE(v_existing.pin_salt, '') || ':' || v_clean_pin, 'UTF8')), 'hex') <> v_existing.pin_hash THEN
+        RAISE EXCEPTION 'De naam "%" is al geregistreerd met een andere 4-cijferige code. Meld je aan via "Al ingeschreven? Aanmelden" of voeg een tweede voornaam toe.', v_final_name;
+      END IF;
+      v_salt := v_existing.pin_salt;
+      v_pin_hash := v_existing.pin_hash;
+      v_session_token := COALESCE(
+        NULLIF(v_existing.session_token, ''),
+        encode(sha256(convert_to(v_salt || ':' || clock_timestamp()::text || ':' || random()::text, 'UTF8')), 'hex')
+      );
+    ELSE
+      IF v_existing.email <> '' AND v_clean_email <> '' AND lower(v_existing.email) <> lower(v_clean_email) THEN
+        RAISE EXCEPTION 'De naam "%" is al geregistreerd met een ander e-mailadres. Gebruik jouw oorspronkelijke e-mailadres om een 4-cijferige code in te stellen.', v_final_name;
+      END IF;
+      v_salt := md5(random()::text || clock_timestamp()::text || v_final_name);
+      v_pin_hash := encode(sha256(convert_to(v_salt || ':' || v_clean_pin, 'UTF8')), 'hex');
+      v_session_token := encode(sha256(convert_to(v_salt || ':' || clock_timestamp()::text || ':' || random()::text, 'UTF8')), 'hex');
     END IF;
 
     UPDATE public.bidders
@@ -464,13 +479,20 @@ BEGIN
       street = COALESCE(NULLIF(v_clean_street, ''), v_existing.street),
       postal_code = COALESCE(NULLIF(v_clean_postal, ''), v_existing.postal_code),
       city = COALESCE(NULLIF(v_clean_city, ''), v_existing.city),
-      country = COALESCE(NULLIF(v_clean_country, ''), v_existing.country)
+      country = COALESCE(NULLIF(v_clean_country, ''), v_existing.country),
+      pin_salt = v_salt,
+      pin_hash = v_pin_hash,
+      session_token = v_session_token
     WHERE bidder_number = v_existing.bidder_number
     RETURNING * INTO v_existing;
   ELSE
+    v_salt := md5(random()::text || clock_timestamp()::text || v_final_name);
+    v_pin_hash := encode(sha256(convert_to(v_salt || ':' || v_clean_pin, 'UTF8')), 'hex');
+    v_session_token := encode(sha256(convert_to(v_salt || ':' || clock_timestamp()::text || ':' || random()::text, 'UTF8')), 'hex');
+
     INSERT INTO public.bidders (
       bidder_number, name, company_name, vat_number, email, phone,
-      street, postal_code, city, country, registered_at
+      street, postal_code, city, country, pin_salt, pin_hash, session_token, registered_at
     )
     VALUES (
       v_final_name,
@@ -483,6 +505,9 @@ BEGIN
       v_clean_postal,
       v_clean_city,
       v_clean_country,
+      v_salt,
+      v_pin_hash,
+      v_session_token,
       v_now
     )
     RETURNING * INTO v_existing;
@@ -492,35 +517,61 @@ BEGIN
     'bidderNumber', v_existing.bidder_number,
     'name', v_existing.name,
     'city', v_existing.city,
-    'registeredAt', v_existing.registered_at
+    'registeredAt', v_existing.registered_at,
+    'sessionToken', v_existing.session_token
   );
 END;
 $$;
 
--- 9c. Veiling: controleer of persoon reeds ingeschreven is (op naam of e-mail)
-CREATE OR REPLACE FUNCTION public.check_bidder_exists(p_bidder_number TEXT)
+-- 9c. Veiling: controleer of persoon reeds ingeschreven is (naam + 4-cijferige code)
+DROP FUNCTION IF EXISTS public.check_bidder_exists(TEXT);
+DROP FUNCTION IF EXISTS public.check_bidder_exists(TEXT, TEXT);
+
+CREATE OR REPLACE FUNCTION public.check_bidder_exists(
+  p_bidder_number TEXT,
+  p_pin TEXT DEFAULT ''
+)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_clean TEXT := trim(regexp_replace(COALESCE(p_bidder_number, ''), '\s+', ' ', 'g'));
+  v_clean_name TEXT := trim(regexp_replace(COALESCE(p_bidder_number, ''), '\s+', ' ', 'g'));
+  v_clean_pin TEXT := trim(COALESCE(p_pin, ''));
   v_row public.bidders%ROWTYPE;
+  v_token TEXT;
 BEGIN
-  IF length(v_clean) < 2 THEN
-    RETURN jsonb_build_object('exists', false);
+  IF length(v_clean_name) < 2 OR v_clean_pin !~ '^\d{4}$' THEN
+    RETURN jsonb_build_object('exists', false, 'reason', 'MISSING_FIELDS');
   END IF;
 
   SELECT * INTO v_row
   FROM public.bidders
-  WHERE lower(bidder_number) = lower(v_clean)
-     OR lower(name) = lower(v_clean)
-     OR (v_clean LIKE '%@%' AND lower(email) = lower(v_clean))
+  WHERE lower(bidder_number) = lower(v_clean_name) OR lower(name) = lower(v_clean_name)
   LIMIT 1;
 
   IF NOT FOUND THEN
-    RETURN jsonb_build_object('exists', false, 'bidderNumber', v_clean);
+    RETURN jsonb_build_object('exists', false, 'reason', 'NOT_FOUND', 'bidderNumber', v_clean_name);
+  END IF;
+
+  IF COALESCE(v_row.pin_hash, '') = '' THEN
+    RETURN jsonb_build_object('exists', false, 'reason', 'NO_PIN_SET', 'bidderNumber', v_row.bidder_number);
+  END IF;
+
+  IF encode(sha256(convert_to(COALESCE(v_row.pin_salt, '') || ':' || v_clean_pin, 'UTF8')), 'hex') <> v_row.pin_hash THEN
+    RETURN jsonb_build_object('exists', false, 'reason', 'INVALID_PIN', 'bidderNumber', v_clean_name);
+  END IF;
+
+  v_token := COALESCE(
+    NULLIF(v_row.session_token, ''),
+    encode(sha256(convert_to(COALESCE(v_row.pin_salt, '') || ':' || clock_timestamp()::text || ':' || random()::text, 'UTF8')), 'hex')
+  );
+
+  IF COALESCE(v_row.session_token, '') = '' THEN
+    UPDATE public.bidders
+    SET session_token = v_token
+    WHERE bidder_number = v_row.bidder_number;
   END IF;
 
   RETURN jsonb_build_object(
@@ -528,8 +579,60 @@ BEGIN
     'bidderNumber', v_row.bidder_number,
     'name', COALESCE(NULLIF(v_row.name, ''), v_row.bidder_number),
     'city', v_row.city,
-    'registeredAt', v_row.registered_at
+    'registeredAt', v_row.registered_at,
+    'sessionToken', v_token
   );
+END;
+$$;
+
+-- 9c-bis. Veiling: eigen biedingen veilig ophalen voor aangemelde bieder (naam + sessietoken of 4-cijferige code)
+DROP FUNCTION IF EXISTS public.get_bidder_bids(TEXT, TEXT);
+
+CREATE OR REPLACE FUNCTION public.get_bidder_bids(
+  p_bidder_number TEXT,
+  p_token TEXT DEFAULT ''
+)
+RETURNS SETOF public.bids
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_name TEXT := trim(regexp_replace(COALESCE(p_bidder_number, ''), '\s+', ' ', 'g'));
+  v_clean_token TEXT := trim(COALESCE(p_token, ''));
+  v_row public.bidders%ROWTYPE;
+BEGIN
+  IF length(v_clean_name) < 2 OR v_clean_token = '' THEN
+    RETURN;
+  END IF;
+
+  SELECT * INTO v_row
+  FROM public.bidders
+  WHERE lower(bidder_number) = lower(v_clean_name) OR lower(name) = lower(v_clean_name)
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+
+  IF NOT (
+    (COALESCE(v_row.session_token, '') <> '' AND v_clean_token = v_row.session_token)
+    OR (
+      v_clean_token ~ '^\d{4}$'
+      AND COALESCE(v_row.pin_hash, '') <> ''
+      AND encode(sha256(convert_to(COALESCE(v_row.pin_salt, '') || ':' || v_clean_token, 'UTF8')), 'hex') = v_row.pin_hash
+    )
+  ) THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT b.*
+  FROM public.bids b
+  WHERE lower(b.bidder_number) = lower(v_row.bidder_number)
+     OR lower(b.bidder_number) = lower(v_row.name)
+  ORDER BY b.created_at DESC
+  LIMIT 250;
 END;
 $$;
 
@@ -777,7 +880,7 @@ GRANT SELECT ON public.auction_state, public.artworks TO anon, authenticated;
 GRANT SELECT ON public.admin_users TO authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.auction_state, public.artworks TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.bids, public.bidders, public.organizer_settings TO authenticated;
-GRANT EXECUTE ON FUNCTION public.register_silent_bidder(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT), public.check_bidder_exists(TEXT), public.place_silent_bid(TEXT, TEXT, INTEGER, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.register_silent_bidder(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT), public.check_bidder_exists(TEXT, TEXT), public.get_bidder_bids(TEXT, TEXT), public.place_silent_bid(TEXT, TEXT, INTEGER, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.is_auction_admin(), public.place_floor_bid(TEXT, TEXT, INTEGER), public.reset_auction_live(), public.cancel_last_bid(TEXT), public.award_all_leading_lots() TO authenticated;
 
 -- 12. Supabase Realtime inschakelen voor live synchronisatie

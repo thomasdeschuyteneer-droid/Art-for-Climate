@@ -210,7 +210,7 @@ export function ArtworkDetail({
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-10 pb-24 md:pb-16">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-10 pb-28 lg:pb-16">
       {/* Navigatiebalk bovenaan */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[#E5E5E5]">
         <button
@@ -508,7 +508,7 @@ export function ArtworkDetail({
           }}
         >
           <div
-            className="w-full sm:max-w-md bg-white border border-[#E5E5E5] rounded-t-2xl sm:rounded-2xl p-6 sm:p-7 shadow-xl space-y-5"
+            className="w-full sm:max-w-md bg-white border border-[#E5E5E5] rounded-t-2xl sm:rounded-2xl p-6 sm:p-7 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl space-y-5"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4 border-b border-[#E5E5E5] pb-4">

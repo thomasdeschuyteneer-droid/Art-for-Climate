@@ -1,4 +1,4 @@
-import { Heart, Home, LayoutGrid, Shield } from 'lucide-react';
+import { Gavel, Heart, Home, LayoutGrid, Shield } from 'lucide-react';
 import type { AppRoute } from './HeaderNav';
 
 interface MobileTabBarProps {
@@ -6,6 +6,7 @@ interface MobileTabBarProps {
   onNavigate: (next: AppRoute) => void;
   isAdmin: boolean;
   favoritesCount: number;
+  myBidsCount: number;
 }
 
 export function MobileTabBar({
@@ -13,6 +14,7 @@ export function MobileTabBar({
   onNavigate,
   isAdmin,
   favoritesCount,
+  myBidsCount,
 }: MobileTabBarProps) {
   const publicTabs: Array<{
     label: string;
@@ -23,6 +25,7 @@ export function MobileTabBar({
     { label: 'Start', view: 'home', target: { view: 'home' }, Icon: Home },
     { label: 'Werken', view: 'gallery', target: { view: 'gallery' }, Icon: LayoutGrid },
     { label: 'Favorieten', view: 'favorites', target: { view: 'favorites' }, Icon: Heart },
+    { label: 'Biedingen', view: 'mybids', target: { view: 'mybids' }, Icon: Gavel },
   ];
 
   const tabs = isAdmin
@@ -35,13 +38,14 @@ export function MobileTabBar({
   return (
     <nav
       aria-label="Mobiele navigatie"
-      className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5E5E5] no-print"
+      className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5E5E5] pb-[env(safe-area-inset-bottom)] no-print"
     >
-      <div className={`grid items-center h-14 ${isAdmin ? 'grid-cols-4' : 'grid-cols-3'}`}>
+      <div className={`grid items-center h-14 ${isAdmin ? 'grid-cols-5' : 'grid-cols-4'}`}>
         {tabs.map(({ label, view, target, Icon }) => {
           const isActive =
             route.view === view || (view === 'gallery' && route.view === 'artwork');
           const showFavCount = view === 'favorites' && favoritesCount > 0;
+          const showBidsCount = view === 'mybids' && myBidsCount > 0;
           return (
             <button
               key={view}
@@ -64,6 +68,11 @@ export function MobileTabBar({
                 {showFavCount && (
                   <span className="absolute -top-1.5 -right-2.5 px-1 min-w-[14px] h-[14px] rounded-full bg-[#923636] text-white font-mono text-[9px] font-bold leading-[14px] text-center tabular-nums">
                     {favoritesCount}
+                  </span>
+                )}
+                {showBidsCount && (
+                  <span className="absolute -top-1.5 -right-2.5 px-1 min-w-[14px] h-[14px] rounded-full bg-[#19706D] text-white font-mono text-[9px] font-bold leading-[14px] text-center tabular-nums">
+                    {myBidsCount}
                   </span>
                 )}
               </div>

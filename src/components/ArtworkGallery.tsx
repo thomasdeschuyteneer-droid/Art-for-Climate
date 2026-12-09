@@ -58,7 +58,7 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-12 pb-24 md:pb-16">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-12 pb-28 lg:pb-16">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-[#E5E5E5]">
         <div>
           <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
@@ -70,7 +70,7 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[240px] sm:w-72">
+          <div className="relative flex-1 min-w-[200px] sm:flex-none sm:w-72">
             <Search
               className="w-4 h-4 text-[#5D6C7B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
@@ -146,7 +146,7 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
             aria-pressed={onlyFavorites}
             aria-label={`Toon enkel favorieten (${favoritesCount})`}
             title={`Toon enkel favorieten (${favoritesCount})`}
-            className={`min-h-[38px] min-w-[38px] px-2.5 py-1.5 rounded-[10px] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer border ${
+            className={`min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-[10px] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer border ${
               onlyFavorites
                 ? 'bg-[#923636] border-[#923636] text-white'
                 : 'bg-white border-[#E5E5E5] text-[#5D6C7B] hover:border-[#923636] hover:text-[#923636]'

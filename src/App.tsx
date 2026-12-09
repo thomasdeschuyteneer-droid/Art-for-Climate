@@ -1,15 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Lock } from 'lucide-react';
 import { AuctionProvider, useAuction } from './context/AuctionContext';
 import { HeaderNav, type AppRoute } from './components/HeaderNav';
 import { MobileTabBar } from './components/MobileTabBar';
 import { HomePage } from './components/HomePage';
 import { ArtworkGallery } from './components/ArtworkGallery';
+import { MyBidsView } from './components/MyBidsView';
 import { FavoritesView } from './components/FavoritesView';
 import { ArtworkDetail } from './components/ArtworkDetail';
 import { AdminPanel } from './components/AdminPanel';
 import { AdminAuthGate, AdminLoginModal } from './components/AdminAuthGate';
 import { BidderModal } from './components/BidderModal';
+import { PrivacyModal } from './components/PrivacyModal';
 
 function parseRouteFromLocation(): AppRoute {
   if (typeof window === 'undefined') return { view: 'home' };
@@ -25,6 +27,9 @@ function parseRouteFromLocation(): AppRoute {
   }
   if (pathname === '/kunstwerken' || pathname === '/gallery' || pathname === '/live') {
     return { view: 'gallery' };
+  }
+  if (pathname === '/mijn-biedingen' || pathname === '/my-bids' || pathname === '/bids') {
+    return { view: 'mybids' };
   }
   if (pathname === '/favorieten' || pathname === '/favorites') return { view: 'favorites' };
   if (
@@ -44,6 +49,8 @@ function routeToPath(route: AppRoute): string {
       return '/';
     case 'gallery':
       return '/kunstwerken';
+    case 'mybids':
+      return '/mijn-biedingen';
     case 'favorites':
       return '/favorieten';
     case 'artwork':
@@ -59,12 +66,26 @@ function AuctionShell() {
     logoutAdmin,
     favoriteIds,
     artworks,
+    myBids,
     currentBidderName,
   } = useAuction();
   const activeFavoritesCount = artworks.filter((a) => favoriteIds.includes(a.id)).length;
+  const myBidsCount = useMemo(() => {
+    if (!currentBidderName) return 0;
+    const lower = currentBidderName.toLowerCase();
+    const ids = new Set<string>(myBids.map((b) => b.artworkId));
+    for (const a of artworks) {
+      if (a.currentBid > 0 && (a.highestBidderNumber || '').toLowerCase() === lower) {
+        ids.add(a.id);
+      }
+    }
+    return ids.size;
+  }, [artworks, currentBidderName, myBids]);
+
   const [route, setRoute] = useState<AppRoute>(() => parseRouteFromLocation());
   const [adminLoginOpen, setAdminLoginOpen] = useState(false);
   const [bidderModalOpen, setBidderModalOpen] = useState(false);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
 
   useEffect(() => {
     const onPopState = () => {
@@ -99,6 +120,7 @@ function AuctionShell() {
         isAdmin={isAdmin}
         onLogoutAdmin={handleLogoutAdmin}
         favoritesCount={activeFavoritesCount}
+        myBidsCount={myBidsCount}
         currentBidderName={currentBidderName}
         onOpenBidderModal={() => setBidderModalOpen(true)}
       />
@@ -111,6 +133,12 @@ function AuctionShell() {
           />
         )}
         {route.view === 'gallery' && <ArtworkGallery onNavigate={navigate} />}
+        {route.view === 'mybids' && (
+          <MyBidsView
+            onNavigate={navigate}
+            onOpenBidderModal={() => setBidderModalOpen(true)}
+          />
+        )}
         {route.view === 'favorites' && (
           <FavoritesView
             onNavigate={navigate}
@@ -135,7 +163,7 @@ function AuctionShell() {
           ))}
       </main>
 
-      <footer className="border-t border-[#E5E5E5] bg-white py-10 mb-14 lg:mb-0 no-print">
+      <footer className="border-t border-[#E5E5E5] bg-white pt-10 pb-28 lg:pb-10 no-print">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 text-xs text-[#5D6C7B]">
           <div className="flex items-start sm:items-center gap-4">
             <img
@@ -156,41 +184,55 @@ function AuctionShell() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5 font-semibold text-[#363E49]">
+          <div className="flex flex-wrap items-center gap-4 sm:gap-5 font-semibold text-[#363E49]">
             <button
               type="button"
               onClick={() => navigate({ view: 'home' })}
-              className="hover:text-[#19706D] cursor-pointer"
+              className="min-h-[36px] hover:text-[#19706D] cursor-pointer"
             >
               Startpagina
             </button>
             <button
               type="button"
               onClick={() => navigate({ view: 'gallery' })}
-              className="hover:text-[#19706D] cursor-pointer"
+              className="min-h-[36px] hover:text-[#19706D] cursor-pointer"
             >
               Kunstwerken
             </button>
             <button
               type="button"
+              onClick={() => navigate({ view: 'mybids' })}
+              className="min-h-[36px] hover:text-[#19706D] cursor-pointer"
+            >
+              Mijn biedingen{myBidsCount > 0 ? ` (${myBidsCount})` : ''}
+            </button>
+            <button
+              type="button"
               onClick={() => navigate({ view: 'favorites' })}
-              className="hover:text-[#19706D] cursor-pointer"
+              className="min-h-[36px] hover:text-[#19706D] cursor-pointer"
             >
               Favorieten{activeFavoritesCount > 0 ? ` (${activeFavoritesCount})` : ''}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPrivacyModalOpen(true)}
+              className="min-h-[36px] text-[#5D6C7B] hover:text-[#19706D] cursor-pointer"
+            >
+              Privacyverklaring (GDPR)
             </button>
             {isAdmin ? (
               <>
                 <button
                   type="button"
                   onClick={() => navigate({ view: 'admin' })}
-                  className="hover:text-[#19706D] cursor-pointer"
+                  className="min-h-[36px] hover:text-[#19706D] cursor-pointer"
                 >
                   Beheer &amp; Bieddesk
                 </button>
                 <button
                   type="button"
                   onClick={handleLogoutAdmin}
-                  className="text-[#5D6C7B] hover:text-[#923636] cursor-pointer"
+                  className="min-h-[36px] text-[#5D6C7B] hover:text-[#923636] cursor-pointer"
                 >
                   Afmelden
                 </button>
@@ -199,7 +241,7 @@ function AuctionShell() {
               <button
                 type="button"
                 onClick={() => setAdminLoginOpen(true)}
-                className="inline-flex items-center gap-1.5 text-[#5D6C7B] hover:text-[#19706D] font-semibold cursor-pointer"
+                className="min-h-[36px] inline-flex items-center gap-1.5 text-[#5D6C7B] hover:text-[#19706D] font-semibold cursor-pointer"
               >
                 <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Beheerder inloggen</span>
@@ -214,6 +256,7 @@ function AuctionShell() {
         onNavigate={navigate}
         isAdmin={isAdmin}
         favoritesCount={activeFavoritesCount}
+        myBidsCount={myBidsCount}
       />
       <BidderModal
         open={bidderModalOpen}
@@ -222,6 +265,17 @@ function AuctionShell() {
           setBidderModalOpen(false);
           navigate({ view: 'favorites' });
         }}
+        onNavigateMyBids={() => {
+          setBidderModalOpen(false);
+          navigate({ view: 'mybids' });
+        }}
+        onOpenPrivacy={() => {
+          setPrivacyModalOpen(true);
+        }}
+      />
+      <PrivacyModal
+        open={privacyModalOpen}
+        onClose={() => setPrivacyModalOpen(false)}
       />
       <AdminLoginModal
         open={adminLoginOpen}

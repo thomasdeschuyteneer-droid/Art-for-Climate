@@ -31,10 +31,10 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
   }, [artworks]);
 
   return (
-    <div className="pb-20 lg:pb-16">
+    <div className="pb-28 lg:pb-16">
       {/* Heldere Leuven 2030 Hero-sectie */}
       <section className="bg-white border-b border-[#E5E5E5]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12 md:py-16">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-stretch">
             <div className="lg:col-span-7 flex flex-col justify-between">
               <div>
@@ -54,19 +54,30 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
                 </p>
 
                 <p className="mt-5 text-base sm:text-lg text-[#5D6C7B] max-w-2xl leading-relaxed">
-                  {artworks.length} kunstwerken ten voordele van het Leuvens Klimaatfonds. Schrijf je eenmalig in en breng in de veiling rechtstreeks een bod uit bij elk kunstwerk.
+                  We veilen 45 kunstwerken ten voordele van het Leuvens Klimaatfonds. Schrijf je eenmalig in en breng tijdens de veiling eenvoudig jouw bod uit bij elk kunstwerk.
                 </p>
               </div>
 
               <div className="mt-8 flex flex-wrap items-center gap-4">
-                <button
-                  type="button"
-                  onClick={() => onNavigate({ view: 'gallery' })}
-                  className="min-h-[48px] px-7 py-3 rounded-[12px] bg-[#3C7F90] hover:bg-[#19706D] text-white text-sm font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <span>Bekijk kunstwerken &amp; bied</span>
-                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                </button>
+                {currentBidderName ? (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate({ view: 'gallery' })}
+                    className="min-h-[48px] px-7 py-3 rounded-[12px] bg-[#3C7F90] hover:bg-[#19706D] text-white text-sm font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>Bekijk kunstwerken &amp; bied</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onOpenBidderModal}
+                    className="min-h-[48px] px-7 py-3 rounded-[12px] bg-[#19706D] hover:bg-[#1E5941] text-white text-sm font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>Inschrijven om te bieden</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                )}
               </div>
             </div>
 

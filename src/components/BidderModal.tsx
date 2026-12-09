@@ -7,9 +7,17 @@ interface BidderModalProps {
   open: boolean;
   onClose: () => void;
   onNavigateFavorites?: () => void;
+  onNavigateMyBids?: () => void;
+  onOpenPrivacy?: () => void;
 }
 
-export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalProps) {
+export function BidderModal({
+  open,
+  onClose,
+  onNavigateFavorites,
+  onNavigateMyBids,
+  onOpenPrivacy,
+}: BidderModalProps) {
   const {
     artworks,
     auctionState,
@@ -30,7 +38,9 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
   const [postalCode, setPostalCode] = useState('');
   const [city, setCity] = useState('');
   const [country, setCountry] = useState('België');
-  const [existingInput, setExistingInput] = useState('');
+  const [pinCode, setPinCode] = useState('');
+  const [existingName, setExistingName] = useState('');
+  const [existingPin, setExistingPin] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
@@ -82,6 +92,12 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
       return;
     }
 
+    const trimmedPin = pinCode.trim();
+    if (!/^\d{4}$/.test(trimmedPin)) {
+      setError('Kies een persoonlijke 4-cijferige code (precies 4 cijfers, bv. 4821).');
+      return;
+    }
+
     const trimmedVat = vatNumber.trim();
     let normalizedVat = '';
     if (trimmedVat) {
@@ -107,6 +123,7 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
         postalCode: trimmedPostal,
         city: trimmedCity,
         country: trimmedCountry,
+        pin: trimmedPin,
       });
       setName('');
       setCompanyName('');
@@ -117,6 +134,7 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
       setPostalCode('');
       setCity('');
       setCountry('België');
+      setPinCode('');
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Inschrijving mislukt.');
@@ -130,28 +148,41 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
     setError(null);
     setInfoNotice(null);
 
-    const normalized = normalizePersonName(existingInput);
+    const normalized = normalizePersonName(existingName);
+    const trimmedPin = existingPin.trim();
     if (!normalized) {
-      setError('Vul jouw naam of e-mailadres in.');
+      setError('Vul jouw voor- en achternaam in.');
+      return;
+    }
+    if (!/^\d{4}$/.test(trimmedPin)) {
+      setError('Vul jouw 4-cijferige code in (precies 4 cijfers).');
       return;
     }
 
     setSubmitting(true);
     try {
-      await loginExistingBidder(normalized);
-      setExistingInput('');
+      await loginExistingBidder(normalized, trimmedPin);
+      setExistingName('');
+      setExistingPin('');
       onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Aanmelden mislukt.';
-      if (msg.startsWith('NOT_FOUND:')) {
-        if (normalized.includes('@')) {
-          setEmail(normalized);
-        } else {
-          setName(normalized);
-        }
+      if (msg.startsWith('INVALID_PIN:')) {
+        setError(`De opgegeven 4-cijferige code voor "${normalized}" klopt niet. Probeer opnieuw.`);
+      } else if (msg.startsWith('NO_PIN_SET:')) {
+        const matchedName = msg.slice('NO_PIN_SET:'.length) || normalized;
+        setName(matchedName);
+        setPinCode(trimmedPin);
         setMode('register');
         setInfoNotice(
-          `We vonden nog geen inschrijving voor "${normalized}". Vul hieronder jouw gegevens in om rechtstreeks te kunnen bieden.`
+          `De naam "${matchedName}" is al gekend (bv. via de Bieddesk), maar er was nog geen 4-cijferige code ingesteld. Vul je contactgegevens en je nieuwe 4-cijferige code in om je account te activeren.`
+        );
+      } else if (msg.startsWith('NOT_FOUND:')) {
+        setName(normalized);
+        setPinCode(trimmedPin);
+        setMode('register');
+        setInfoNotice(
+          `We vonden nog geen inschrijving op naam van "${normalized}". Schrijf je hieronder eenmalig in.`
         );
       } else {
         setError(msg);
@@ -168,7 +199,7 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
       aria-modal="true"
       aria-labelledby="bidder-modal-title"
     >
-      <div className="w-full sm:max-w-xl bg-white border border-[#E5E5E5] rounded-t-2xl sm:rounded-2xl p-6 sm:p-8 max-h-[92vh] overflow-y-auto shadow-xl">
+      <div className="w-full sm:max-w-xl bg-white border border-[#E5E5E5] rounded-t-2xl sm:rounded-2xl p-6 sm:p-8 pb-[calc(1.5rem+env(safe-area-inset-bottom))] max-h-[92vh] overflow-y-auto shadow-xl">
         <div className="flex items-start justify-between gap-4 border-b border-[#E5E5E5] pb-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
@@ -216,15 +247,26 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
                     <span className="font-mono font-bold">{formatEuro(activeStats.total)}</span>
                   </span>
                 </span>
-                {onNavigateFavorites && (
-                  <button
-                    type="button"
-                    onClick={onNavigateFavorites}
-                    className="font-bold underline hover:text-[#19706D] cursor-pointer"
-                  >
-                    Bekijk bij Favorieten
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-3">
+                  {onNavigateMyBids && (
+                    <button
+                      type="button"
+                      onClick={onNavigateMyBids}
+                      className="font-bold underline hover:text-[#19706D] cursor-pointer"
+                    >
+                      Mijn biedingen
+                    </button>
+                  )}
+                  {onNavigateFavorites && (
+                    <button
+                      type="button"
+                      onClick={onNavigateFavorites}
+                      className="font-bold underline hover:text-[#19706D] cursor-pointer"
+                    >
+                      Favorieten
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -273,24 +315,49 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
           <form onSubmit={handleActivateExisting} className="mt-5 space-y-4">
             <div className="p-3.5 rounded-xl bg-[#DEE9EC]/50 border border-[#DEE9EC] flex items-start gap-3">
               <ShieldCheck className="w-4 h-4 text-[#19706D] shrink-0 mt-0.5" aria-hidden="true" />
-              <p className="text-xs text-[#363E49] leading-relaxed">
-                Heb je jezelf al ingeschreven of al een bod laten registreren aan de Bieddesk? Vul jouw naam of e-mailadres in om verder te bieden.
-              </p>
+              <div className="text-xs text-[#363E49] leading-relaxed space-y-1">
+                <p>
+                  Vul <strong>je voor- en achternaam én jouw persoonlijke 4-cijferige code</strong> in waarmee je je hebt ingeschreven. Zo beschermen we jouw account en haal je al jouw biedingen meteen op.
+                </p>
+              </div>
             </div>
 
             <div>
               <label htmlFor="existing-bidder-name" className="block text-xs font-bold text-[#363E49] mb-1.5">
-                Naam of e-mailadres *
+                Voor- en achternaam *
               </label>
               <input
                 id="existing-bidder-name"
                 type="text"
                 required
-                value={existingInput}
-                onChange={(e) => setExistingInput(e.target.value)}
-                placeholder="bv. Jan Peeters of naam@voorbeeld.be"
+                autoComplete="name"
+                value={existingName}
+                onChange={(e) => setExistingName(e.target.value)}
+                placeholder="bv. Jan Peeters"
                 className="w-full min-h-[46px] px-3.5 py-2 text-base font-semibold rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
               />
+            </div>
+
+            <div>
+              <label htmlFor="existing-bidder-pin" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                Persoonlijke 4-cijferige code *
+              </label>
+              <input
+                id="existing-bidder-pin"
+                type="text"
+                inputMode="numeric"
+                pattern="\d{4}"
+                maxLength={4}
+                required
+                autoComplete="one-time-code"
+                value={existingPin}
+                onChange={(e) => setExistingPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="••••"
+                className="w-full min-h-[46px] px-3.5 py-2 text-lg font-mono font-bold tracking-[0.35em] rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+              />
+              <p className="text-[11px] text-[#5D6C7B] mt-1">
+                De 4 cijfers die je bij jouw inschrijving hebt gekozen.
+              </p>
             </div>
 
             {error && (
@@ -311,9 +378,16 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
           <form onSubmit={handleSubmitRegistration} className="mt-5 space-y-4">
             <div className="p-3.5 rounded-xl bg-[#DEE9EC]/50 border border-[#DEE9EC] flex items-start gap-3">
               <ShieldCheck className="w-4 h-4 text-[#19706D] shrink-0 mt-0.5" aria-hidden="true" />
-              <p className="text-xs text-[#363E49] leading-relaxed">
-                Registreer eenmalig op jouw naam om rechtstreeks een bod uit te brengen in de veiling.
-              </p>
+              <div className="text-xs text-[#363E49] leading-relaxed space-y-1">
+                <p className="font-bold text-[#19706D]">Hoe werkt aanmelden en bieden?</p>
+                <p>
+                  1. Schrijf je eenmalig in met je contactgegevens en kies een <strong>4-cijferige code</strong>.
+                  <br />
+                  2. Je blijft op dit toestel aangemeld en kan bij elk kunstwerk direct een bod bevestigen.
+                  <br />
+                  3. Op een ander toestel meld je je snel opnieuw aan met jouw naam en 4-cijferige code.
+                </p>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -348,20 +422,44 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
               </div>
             </div>
 
-            <div>
-              <label htmlFor="bidder-phone" className="block text-xs font-bold text-[#363E49] mb-1.5">
-                Telefoonnummer *
-              </label>
-              <input
-                id="bidder-phone"
-                type="tel"
-                required
-                autoComplete="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="bv. +32 470 12 34 56"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="bidder-phone" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                  Telefoonnummer *
+                </label>
+                <input
+                  id="bidder-phone"
+                  type="tel"
+                  required
+                  autoComplete="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="bv. +32 470 12 34 56"
+                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="bidder-pin" className="block text-xs font-bold text-[#363E49] mb-1.5">
+                  Persoonlijke 4-cijferige code *
+                </label>
+                <input
+                  id="bidder-pin"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="\d{4}"
+                  maxLength={4}
+                  required
+                  autoComplete="one-time-code"
+                  value={pinCode}
+                  onChange={(e) => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  placeholder="bv. 4821"
+                  className="w-full min-h-[44px] px-3.5 py-2 text-base font-mono font-bold tracking-[0.25em] rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
+                />
+                <p className="text-[11px] text-[#5D6C7B] mt-1">
+                  Om later op een ander toestel opnieuw aan te melden.
+                </p>
+              </div>
             </div>
 
             <div className="space-y-4">
@@ -489,6 +587,19 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
             >
               {submitting ? 'Inschrijven...' : 'Inschrijven en bieden'}
             </button>
+
+            <p className="text-[11px] text-[#5D6C7B] leading-relaxed text-center">
+              Jouw gegevens worden uitsluitend gebruikt voor de veiling en facturatie door Leuven 2030.{' '}
+              {onOpenPrivacy && (
+                <button
+                  type="button"
+                  onClick={onOpenPrivacy}
+                  className="font-bold text-[#19706D] underline hover:text-[#1E5941] cursor-pointer"
+                >
+                  Lees de privacyverklaring (GDPR)
+                </button>
+              )}
+            </p>
           </form>
         )}
       </div>

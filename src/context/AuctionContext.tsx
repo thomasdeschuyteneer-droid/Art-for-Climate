@@ -41,6 +41,7 @@ export interface BidderRegistrationInput {
   postalCode: string;
   city: string;
   country: string;
+  pin: string;
 }
 
 interface AuctionContextValue {
@@ -53,17 +54,20 @@ interface AuctionContextValue {
   authStatus: AdminAuthStatus;
   isAdmin: boolean;
   currentBidderName: string | null;
+  hasBidderSession: boolean;
+  myBids: Bid[];
   onSiteVerified: boolean;
   setOnSiteVerified: (verified: boolean) => void;
   loading: boolean;
   connected: boolean;
   error: string | null;
-  setCurrentBidderName: (name: string | null) => void;
+  setCurrentBidderName: (name: string | null, sessionToken?: string | null) => void;
   refreshAuthStatus: () => Promise<AdminAuthStatus>;
   loginAdmin: (username: string, password: string) => Promise<void>;
   logoutAdmin: () => Promise<void>;
   registerBidder: (input: BidderRegistrationInput) => Promise<BidderSummary>;
-  loginExistingBidder: (identifier: string) => Promise<BidderSummary>;
+  loginExistingBidder: (name: string, pin: string) => Promise<BidderSummary>;
+  refreshMyBids: () => Promise<void>;
   placeBid: (input: {
     artworkId: string;
     amount: number;
@@ -100,11 +104,68 @@ interface AuctionContextValue {
 
 const AuctionContext = createContext<AuctionContextValue | null>(null);
 const BIDDER_STORAGE_KEY = 'art_for_climate_bidder_name';
+const BIDDER_TOKEN_STORAGE_KEY = 'art_for_climate_bidder_token';
+const LEGACY_BIDDER_EMAIL_KEY = 'art_for_climate_bidder_email';
+const MY_BIDS_CACHE_KEY = 'art_for_climate_my_bids_v1';
 const ONSITE_STORAGE_KEY = 'art_for_climate_mleuven_onsite';
 const FAVORITES_STORAGE_KEY = 'art_for_climate_favorites_v1';
 const LOCAL_SNAPSHOT_KEY = 'art_for_climate_static_snapshot_v12c';
 const LOCAL_BILLING_KEY = 'art_for_climate_static_billing_v5';
+const LOCAL_PIN_KEY = 'art_for_climate_static_pins_v1';
 const LOCAL_SETTINGS_KEY = 'art_for_climate_static_settings_v5';
+
+interface LocalBidderAuthRecord {
+  pinSalt: string;
+  pinHash: string;
+  sessionToken: string;
+}
+
+function loadLocalPinMap(): Record<string, LocalBidderAuthRecord> {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_PIN_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return parsed as Record<string, LocalBidderAuthRecord>;
+      }
+    }
+  } catch {
+    // Negeer
+  }
+  return {};
+}
+
+function saveLocalPinMap(map: Record<string, LocalBidderAuthRecord>): void {
+  try {
+    window.localStorage.setItem(LOCAL_PIN_KEY, JSON.stringify(map));
+  } catch {
+    // Negeer
+  }
+}
+
+function generateLocalHex(bytes = 16): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint8Array(bytes);
+    crypto.getRandomValues(buf);
+    return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+}
+
+async function hashLocalPin(salt: string, pin: string): Promise<string> {
+  const input = `${salt}:${pin}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const data = new TextEncoder().encode(input);
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
 
 function loadLocalFallbackSnapshot(): AuctionSnapshot {
   try {
@@ -162,6 +223,44 @@ function loadStoredFavorites(): string[] {
   return [];
 }
 
+function loadCachedMyBids(bidderName: string | null): Bid[] {
+  if (!bidderName) return [];
+  try {
+    const raw = window.localStorage.getItem(MY_BIDS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const lower = bidderName.toLowerCase();
+    return (parsed as Bid[]).filter(
+      (b) => b && typeof b.artworkId === 'string' && String(b.bidderNumber || '').toLowerCase() === lower
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedMyBids(bidsToSave: Bid[]): void {
+  try {
+    const dedup = Array.from(new Map(bidsToSave.map((b) => [b.id, b])).values()).slice(0, 250);
+    window.localStorage.setItem(MY_BIDS_CACHE_KEY, JSON.stringify(dedup));
+  } catch {
+    // Negeer opslagfout
+  }
+}
+
+function mergeBidsList(primary: Bid[], secondary: Bid[]): Bid[] {
+  const byId = new Map<string, Bid>();
+  for (const b of secondary) {
+    if (b?.id) byId.set(b.id, b);
+  }
+  for (const b of primary) {
+    if (b?.id) byId.set(b.id, b);
+  }
+  return Array.from(byId.values()).sort(
+    (a, b) => b.createdAt.localeCompare(a.createdAt) || b.amount - a.amount
+  );
+}
+
 export function AuctionProvider({ children }: { children: React.ReactNode }) {
   const [snapshot, setSnapshot] = useState<AuctionSnapshot>(() => buildInitialSeedSnapshot());
   const [billingProfiles, setBillingProfiles] = useState<BidderBillingProfile[]>([]);
@@ -197,6 +296,19 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
       return null;
     }
   });
+  const [storedBidderToken, setStoredBidderToken] = useState<string | null>(() => {
+    try {
+      window.localStorage.removeItem(LEGACY_BIDDER_EMAIL_KEY);
+      const saved = window.localStorage.getItem(BIDDER_TOKEN_STORAGE_KEY);
+      return saved && saved.trim() ? saved.trim() : null;
+    } catch {
+      return null;
+    }
+  });
+  const storedBidderNameRef = useRef<string | null>(storedBidderName);
+  const storedBidderTokenRef = useRef<string | null>(storedBidderToken);
+  storedBidderNameRef.current = storedBidderName;
+  storedBidderTokenRef.current = storedBidderToken;
   const [onSiteVerifiedState, setOnSiteVerifiedState] = useState<boolean>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -404,6 +516,25 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
               registeredAt: b.registered_at || new Date().toISOString(),
             }));
           }
+        } else if (storedBidderNameRef.current) {
+          const activeName = storedBidderNameRef.current;
+          const activeToken = storedBidderTokenRef.current || '';
+          const localCached = loadCachedMyBids(activeName);
+          if (activeToken) {
+            const { data: myBidRows, error: myBidsErr } = await supabase.rpc('get_bidder_bids', {
+              p_bidder_number: activeName,
+              p_token: activeToken,
+            });
+            if (!myBidsErr && Array.isArray(myBidRows)) {
+              const serverBids = (myBidRows as BidRow[]).map(mapBidRow);
+              mappedBids = serverBids;
+              saveCachedMyBids(serverBids);
+            } else {
+              mappedBids = localCached;
+            }
+          } else {
+            mappedBids = localCached;
+          }
         }
 
         backendAvailableRef.current = true;
@@ -479,7 +610,12 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
     if (isSupabaseConfigured && supabase) {
       try {
         const [biddersRes, settingsRes] = await Promise.all([
-          supabase.from('bidders').select('*').order('registered_at', { ascending: true }),
+          supabase
+            .from('bidders')
+            .select(
+              'bidder_number, name, company_name, vat_number, email, phone, street, postal_code, city, country, registered_at'
+            )
+            .order('registered_at', { ascending: true }),
           supabase.from('organizer_settings').select('*').eq('id', 'main').maybeSingle(),
         ]);
         if (!biddersRes.error && biddersRes.data) {
@@ -988,20 +1124,98 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
     return storedBidderName ? normalizePersonName(storedBidderName) : null;
   }, [storedBidderName]);
 
-  const setCurrentBidderName = useCallback((name: string | null) => {
-    const normalized = name ? normalizePersonName(name) : null;
-    try {
-      if (normalized) {
-        window.localStorage.setItem(BIDDER_STORAGE_KEY, normalized);
-        setStoredBidderName(normalized);
-      } else {
-        window.localStorage.removeItem(BIDDER_STORAGE_KEY);
-        setStoredBidderName(null);
+  const hasBidderSession = useMemo(() => {
+    return Boolean(storedBidderName && storedBidderToken);
+  }, [storedBidderName, storedBidderToken]);
+
+  const refreshMyBidsFor = useCallback(
+    async (targetName: string | null, targetToken: string | null) => {
+      if (!targetName) {
+        if (!authTokenRef.current && isSupabaseConfigured) {
+          setSnapshot((prev) => ({ ...prev, bids: [] }));
+        }
+        return;
       }
-    } catch {
-      setStoredBidderName(normalized);
-    }
-  }, []);
+      const localCached = loadCachedMyBids(targetName);
+      if (isSupabaseConfigured && supabase) {
+        if (authTokenRef.current) {
+          return;
+        }
+        if (targetToken) {
+          try {
+            const { data: myBidRows, error: myBidsErr } = await supabase.rpc('get_bidder_bids', {
+              p_bidder_number: targetName,
+              p_token: targetToken,
+            });
+            if (!myBidsErr && Array.isArray(myBidRows)) {
+              const serverBids = (myBidRows as BidRow[]).map(mapBidRow);
+              saveCachedMyBids(serverBids);
+              setSnapshot((prev) => ({ ...prev, bids: serverBids }));
+              return;
+            }
+          } catch {
+            // Val terug op lokale cache
+          }
+        }
+        setSnapshot((prev) => ({
+          ...prev,
+          bids: mergeBidsList(prev.bids, localCached),
+        }));
+      }
+    },
+    []
+  );
+
+  const refreshMyBids = useCallback(async () => {
+    await refreshMyBidsFor(storedBidderNameRef.current, storedBidderTokenRef.current);
+  }, [refreshMyBidsFor]);
+
+  const setCurrentBidderName = useCallback(
+    (name: string | null, sessionToken?: string | null) => {
+      const normalized = name ? normalizePersonName(name) : null;
+      const cleanToken =
+        sessionToken !== undefined
+          ? sessionToken && sessionToken.trim()
+            ? sessionToken.trim()
+            : null
+          : undefined;
+      try {
+        window.localStorage.removeItem(LEGACY_BIDDER_EMAIL_KEY);
+        if (normalized) {
+          window.localStorage.setItem(BIDDER_STORAGE_KEY, normalized);
+          storedBidderNameRef.current = normalized;
+          setStoredBidderName(normalized);
+          if (cleanToken !== undefined) {
+            if (cleanToken) {
+              window.localStorage.setItem(BIDDER_TOKEN_STORAGE_KEY, cleanToken);
+            } else {
+              window.localStorage.removeItem(BIDDER_TOKEN_STORAGE_KEY);
+            }
+            storedBidderTokenRef.current = cleanToken;
+            setStoredBidderToken(cleanToken);
+          }
+        } else {
+          window.localStorage.removeItem(BIDDER_STORAGE_KEY);
+          window.localStorage.removeItem(BIDDER_TOKEN_STORAGE_KEY);
+          storedBidderNameRef.current = null;
+          storedBidderTokenRef.current = null;
+          setStoredBidderName(null);
+          setStoredBidderToken(null);
+          if (!authTokenRef.current && isSupabaseConfigured) {
+            setSnapshot((prev) => ({ ...prev, bids: [] }));
+          }
+        }
+      } catch {
+        storedBidderNameRef.current = normalized;
+        setStoredBidderName(normalized);
+        if (cleanToken !== undefined) {
+          storedBidderTokenRef.current = cleanToken;
+          setStoredBidderToken(cleanToken);
+        }
+      }
+    },
+    []
+  );
 
   const registerBidder = useCallback(
     async (input: BidderRegistrationInput) => {
@@ -1035,9 +1249,14 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
       const cleanCity = (input.city ?? '').trim();
       const cleanCountry = (input.country ?? '').trim() || 'België';
       const cleanCompany = (input.companyName ?? '').trim();
+      const cleanPin = (input.pin ?? '').trim();
 
       if (cleanStreet.length < 2 || cleanPostal.length < 2 || cleanCity.length < 2) {
         throw new Error('Vul jouw volledige adres (straat, huisnummer, postcode en gemeente) in.');
+      }
+
+      if (!/^\d{4}$/.test(cleanPin)) {
+        throw new Error('Kies een persoonlijke 4-cijferige code (precies 4 cijfers).');
       }
 
       if (isSupabaseConfigured && supabase) {
@@ -1052,6 +1271,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           p_postal_code: cleanPostal,
           p_city: cleanCity,
           p_country: cleanCountry,
+          p_pin: cleanPin,
         });
 
         let summary: BidderSummary | null = null;
@@ -1060,47 +1280,16 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           summary = data as BidderSummary;
         } else {
           const msg = rpcErr?.message || 'Inschrijving als bieder is mislukt.';
-          if (authTokenRef.current) {
-            const nowIso = new Date().toISOString();
-            const { data: upserted, error: upsertErr } = await supabase
-              .from('bidders')
-              .upsert(
-                {
-                  bidder_number: normalizedName,
-                  name: normalizedName,
-                  company_name: cleanCompany,
-                  vat_number: normalizedVat,
-                  email: cleanEmail,
-                  phone: cleanPhone,
-                  street: cleanStreet,
-                  postal_code: cleanPostal,
-                  city: cleanCity,
-                  country: cleanCountry,
-                  registered_at: nowIso,
-                },
-                { onConflict: 'bidder_number' }
-              )
-              .select('*')
-              .single();
-            if (upsertErr || !upserted) {
-              throw new Error(upsertErr?.message || msg);
-            }
-            summary = {
-              bidderNumber: upserted.bidder_number as string,
-              city: (upserted.city as string) || cleanCity,
-              registeredAt: (upserted.registered_at as string) || nowIso,
-            };
-          } else {
-            if (/Could not find the function|register_silent_bidder/i.test(msg)) {
-              throw new Error(
-                'De inschrijfmodule voor bezoekers moet nog in Supabase geactiveerd worden (supabase/schema.sql). Je kan jouw bod wel onmiddellijk laten registreren aan de Bieddesk.'
-              );
-            }
-            throw new Error(msg);
+          if (/Could not find the function|register_silent_bidder/i.test(msg)) {
+            throw new Error(
+              'De inschrijfmodule met 4-cijferige code moet nog in Supabase geactiveerd worden (voer supabase/schema.sql uit in de SQL Editor).'
+            );
           }
+          throw new Error(msg);
         }
 
-        setCurrentBidderName(summary.bidderNumber);
+        const sessionToken = summary.sessionToken || cleanPin;
+        setCurrentBidderName(summary.bidderNumber, summary.sessionToken || null);
         setSnapshot((prev) => ({
           ...prev,
           bidders: prev.bidders.some(
@@ -1109,6 +1298,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
             ? prev.bidders
             : [...prev.bidders, summary!],
         }));
+        void refreshMyBidsFor(summary.bidderNumber, sessionToken);
         if (authTokenRef.current) {
           void fetchBillingData();
         }
@@ -1117,21 +1307,22 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
 
       if (!backendAvailableRef.current) {
         const currentProfiles = loadLocalBillingProfiles();
+        const pinMap = loadLocalPinMap();
         const lowerName = normalizedName.toLowerCase();
 
         const existingSameEmail = cleanEmail
           ? currentProfiles.find(
-              (b) => b.email && b.email.toLowerCase() === cleanEmail.toLowerCase()
+              (b) =>
+                b.email &&
+                b.email.toLowerCase() === cleanEmail.toLowerCase() &&
+                b.bidderNumber.toLowerCase() !== lowerName &&
+                b.name.toLowerCase() !== lowerName
             )
           : undefined;
         if (existingSameEmail) {
-          const summary: BidderSummary = {
-            bidderNumber: existingSameEmail.bidderNumber,
-            city: existingSameEmail.city,
-            registeredAt: existingSameEmail.registeredAt,
-          };
-          setCurrentBidderName(summary.bidderNumber);
-          return summary;
+          throw new Error(
+            'Dit e-mailadres is reeds geregistreerd op een andere naam. Gebruik "Al ingeschreven? Aanmelden" met jouw geregistreerde naam en 4-cijferige code.'
+          );
         }
 
         const existingByName = currentProfiles.find(
@@ -1139,23 +1330,50 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
             b.bidderNumber.toLowerCase() === lowerName || b.name.toLowerCase() === lowerName
         );
         if (existingByName) {
-          if (
-            existingByName.email &&
-            cleanEmail &&
-            existingByName.email.toLowerCase() !== cleanEmail.toLowerCase()
-          ) {
-            throw new Error(
-              `De naam "${normalizedName}" is al ingeschreven met een ander e-mailadres. Gebruik je e-mailadres bij "Al ingeschreven? Aanmelden".`
-            );
+          const existingAuth = pinMap[existingByName.bidderNumber.toLowerCase()];
+          if (existingAuth?.pinHash && existingAuth.pinSalt) {
+            const candidateHash = await hashLocalPin(existingAuth.pinSalt, cleanPin);
+            if (candidateHash !== existingAuth.pinHash) {
+              throw new Error(
+                `De naam "${normalizedName}" is al ingeschreven met een andere 4-cijferige code. Meld je aan via "Al ingeschreven? Aanmelden".`
+              );
+            }
+          } else {
+            if (
+              existingByName.email &&
+              cleanEmail &&
+              existingByName.email.toLowerCase() !== cleanEmail.toLowerCase()
+            ) {
+              throw new Error(
+                `De naam "${normalizedName}" is al ingeschreven met een ander e-mailadres. Gebruik jouw oorspronkelijke e-mailadres om een 4-cijferige code in te stellen.`
+              );
+            }
+            const pinSalt = generateLocalHex(16);
+            const pinHash = await hashLocalPin(pinSalt, cleanPin);
+            pinMap[existingByName.bidderNumber.toLowerCase()] = {
+              pinSalt,
+              pinHash,
+              sessionToken: generateLocalHex(24),
+            };
+            saveLocalPinMap(pinMap);
           }
+
+          const token = pinMap[existingByName.bidderNumber.toLowerCase()]?.sessionToken || generateLocalHex(24);
           const summary: BidderSummary = {
             bidderNumber: existingByName.bidderNumber,
             city: existingByName.city,
             registeredAt: existingByName.registeredAt,
+            sessionToken: token,
           };
-          setCurrentBidderName(summary.bidderNumber);
+          setCurrentBidderName(summary.bidderNumber, token);
           return summary;
         }
+
+        const pinSalt = generateLocalHex(16);
+        const pinHash = await hashLocalPin(pinSalt, cleanPin);
+        const sessionToken = generateLocalHex(24);
+        pinMap[normalizedName.toLowerCase()] = { pinSalt, pinHash, sessionToken };
+        saveLocalPinMap(pinMap);
 
         const profile: BidderBillingProfile = {
           bidderNumber: normalizedName,
@@ -1176,6 +1394,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           bidderNumber: profile.bidderNumber,
           city: profile.city,
           registeredAt: profile.registeredAt,
+          sessionToken,
         };
         const nextBidders = snapshot.bidders.some(
           (b) => b.bidderNumber.toLowerCase() === summary.bidderNumber.toLowerCase()
@@ -1188,7 +1407,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
         };
         setSnapshot(nextSnap);
         persistLocalFallback(nextSnap, updatedProfiles);
-        setCurrentBidderName(summary.bidderNumber);
+        setCurrentBidderName(summary.bidderNumber, sessionToken);
         return summary;
       }
 
@@ -1205,6 +1424,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           postalCode: cleanPostal,
           city: cleanCity,
           country: cleanCountry,
+          pin: cleanPin,
         }),
       });
       const data = await res.json();
@@ -1212,119 +1432,135 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
         throw new Error(data.error || 'Inschrijving als bieder is mislukt.');
       }
       const bidder = data.bidder as BidderSummary;
-      setCurrentBidderName(bidder.bidderNumber);
+      setCurrentBidderName(bidder.bidderNumber, bidder.sessionToken || null);
       await refreshState();
       return bidder;
     },
-    [fetchBillingData, persistLocalFallback, refreshState, setCurrentBidderName, snapshot]
+    [fetchBillingData, persistLocalFallback, refreshMyBidsFor, refreshState, setCurrentBidderName, snapshot]
   );
 
   const loginExistingBidder = useCallback(
-    async (identifier: string): Promise<BidderSummary> => {
-      const normalized = normalizePersonName(identifier);
-      if (!normalized) {
-        throw new Error('Vul jouw naam of e-mailadres in.');
+    async (nameInput: string, pinInput: string): Promise<BidderSummary> => {
+      const normalizedName = normalizePersonName(nameInput);
+      const cleanPin = (pinInput || '').trim();
+      if (!normalizedName) {
+        throw new Error('Vul jouw voor- en achternaam in.');
+      }
+      if (!/^\d{4}$/.test(cleanPin)) {
+        throw new Error('Vul jouw 4-cijferige code in (precies 4 cijfers).');
       }
 
       if (isSupabaseConfigured && supabase) {
         const { data, error: checkErr } = await supabase.rpc('check_bidder_exists', {
-          p_bidder_number: normalized,
+          p_bidder_number: normalizedName,
+          p_pin: cleanPin,
         });
         if (!checkErr && data) {
           const parsed = data as {
             exists?: boolean;
+            reason?: string;
             bidderNumber?: string;
             name?: string;
             city?: string;
             registeredAt?: string;
+            sessionToken?: string;
           };
           if (!parsed?.exists || !parsed.bidderNumber) {
-            throw new Error(`NOT_FOUND:${normalized}`);
+            if (parsed?.reason === 'NO_PIN_SET') {
+              throw new Error(`NO_PIN_SET:${parsed.bidderNumber || normalizedName}`);
+            }
+            if (parsed?.reason === 'INVALID_PIN') {
+              throw new Error(`INVALID_PIN:${normalizedName}`);
+            }
+            throw new Error(`NOT_FOUND:${normalizedName}`);
           }
           const displayName = parsed.name?.trim() || parsed.bidderNumber;
+          const token = parsed.sessionToken || null;
           const summary: BidderSummary = {
             bidderNumber: displayName,
             city: parsed.city || 'Leuven',
             registeredAt: parsed.registeredAt || new Date().toISOString(),
+            sessionToken: token || undefined,
           };
-          setCurrentBidderName(summary.bidderNumber);
+          setCurrentBidderName(summary.bidderNumber, token);
+          await refreshMyBidsFor(summary.bidderNumber, token || cleanPin);
           return summary;
         }
         if (checkErr) {
-          if (authTokenRef.current) {
-            const lower = normalized.toLowerCase();
-            const { data: rows } = await supabase
-              .from('bidders')
-              .select('bidder_number, name, email, city, registered_at');
-            const match = (rows ?? []).find(
-              (r: any) =>
-                String(r.bidder_number || '').toLowerCase() === lower ||
-                String(r.name || '').toLowerCase() === lower ||
-                (lower.includes('@') && String(r.email || '').toLowerCase() === lower)
-            );
-            if (!match) {
-              throw new Error(`NOT_FOUND:${normalized}`);
-            }
-            const summary: BidderSummary = {
-              bidderNumber: (match.name as string)?.trim() || (match.bidder_number as string),
-              city: (match.city as string) || 'Leuven',
-              registeredAt: (match.registered_at as string) || new Date().toISOString(),
-            };
-            setCurrentBidderName(summary.bidderNumber);
-            return summary;
-          }
           if (/Could not find the function|check_bidder_exists/i.test(checkErr.message || '')) {
-            throw new Error(`NOT_FOUND:${normalized}`);
+            throw new Error(
+              'De aanmeldcontrole op basis van 4-cijferige code moet nog in Supabase bijgewerkt worden (supabase/schema.sql).'
+            );
           }
-          throw new Error(checkErr.message || 'Controleren van naam mislukt.');
+          throw new Error(checkErr.message || 'Controleren van gegevens mislukt.');
         }
       }
 
       if (!backendAvailableRef.current) {
-        const lower = normalized.toLowerCase();
+        const lowerName = normalizedName.toLowerCase();
         const profiles = loadLocalBillingProfiles();
+        const pinMap = loadLocalPinMap();
         const profileMatch = profiles.find(
-          (p) =>
-            p.bidderNumber.toLowerCase() === lower ||
-            p.name.toLowerCase() === lower ||
-            (lower.includes('@') && p.email.toLowerCase() === lower)
+          (p) => p.bidderNumber.toLowerCase() === lowerName || p.name.toLowerCase() === lowerName
         );
-        const snapMatch = snapshot.bidders.find(
-          (b) => b.bidderNumber.toLowerCase() === lower
-        );
-        const matchedName = profileMatch?.name || profileMatch?.bidderNumber || snapMatch?.bidderNumber;
-        if (!matchedName) {
-          throw new Error(`NOT_FOUND:${normalized}`);
+        if (!profileMatch) {
+          throw new Error(`NOT_FOUND:${normalizedName}`);
+        }
+        const authRec = pinMap[profileMatch.bidderNumber.toLowerCase()];
+        if (!authRec?.pinHash || !authRec.pinSalt) {
+          throw new Error(`NO_PIN_SET:${profileMatch.name || profileMatch.bidderNumber}`);
+        }
+        const candidateHash = await hashLocalPin(authRec.pinSalt, cleanPin);
+        if (candidateHash !== authRec.pinHash) {
+          throw new Error(`INVALID_PIN:${normalizedName}`);
         }
         const summary: BidderSummary = {
-          bidderNumber: matchedName,
-          city: profileMatch?.city || snapMatch?.city || 'Leuven',
-          registeredAt: profileMatch?.registeredAt || snapMatch?.registeredAt || new Date().toISOString(),
+          bidderNumber: profileMatch.name || profileMatch.bidderNumber,
+          city: profileMatch.city || 'Leuven',
+          registeredAt: profileMatch.registeredAt || new Date().toISOString(),
+          sessionToken: authRec.sessionToken,
         };
-        setCurrentBidderName(summary.bidderNumber);
+        setCurrentBidderName(summary.bidderNumber, authRec.sessionToken);
         return summary;
       }
 
-      const res = await fetch(`/api/bidders/check/${encodeURIComponent(normalized)}`);
+      const res = await fetch('/api/bidders/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: normalizedName, pin: cleanPin }),
+      });
       const data = (await res.json()) as {
         exists?: boolean;
+        reason?: string;
         bidderNumber?: string;
         name?: string;
         city?: string;
         registeredAt?: string;
+        sessionToken?: string;
+        error?: string;
       };
-      if (!res.ok || !data.exists || !data.bidderNumber) {
-        throw new Error(`NOT_FOUND:${normalized}`);
+      if (!res.ok) {
+        throw new Error(data.error || 'Controleren van gegevens mislukt.');
+      }
+      if (!data.exists || !data.bidderNumber) {
+        if (data.reason === 'NO_PIN_SET') {
+          throw new Error(`NO_PIN_SET:${data.bidderNumber || normalizedName}`);
+        }
+        if (data.reason === 'INVALID_PIN') {
+          throw new Error(`INVALID_PIN:${normalizedName}`);
+        }
+        throw new Error(`NOT_FOUND:${normalizedName}`);
       }
       const summary: BidderSummary = {
         bidderNumber: data.name?.trim() || data.bidderNumber,
         city: data.city || 'Leuven',
         registeredAt: data.registeredAt || new Date().toISOString(),
+        sessionToken: data.sessionToken,
       };
-      setCurrentBidderName(summary.bidderNumber);
+      setCurrentBidderName(summary.bidderNumber, data.sessionToken || null);
       return summary;
     },
-    [setCurrentBidderName, snapshot.bidders]
+    [refreshMyBidsFor, setCurrentBidderName]
   );
 
   const placeBid = useCallback(
@@ -1507,12 +1743,19 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
         const bid = mapBidRow(result.bid);
         const artwork = mapArtworkRow(result.artwork);
 
+        if (
+          storedBidderNameRef.current &&
+          bid.bidderNumber.toLowerCase() === storedBidderNameRef.current.toLowerCase()
+        ) {
+          saveCachedMyBids([bid, ...loadCachedMyBids(storedBidderNameRef.current)]);
+        }
+
         setSnapshot((prev) => {
           const withoutDup = prev.bids.filter((b) => b.id !== bid.id);
           return {
             ...prev,
             artworks: prev.artworks.map((a) => (a.id === artwork.id ? artwork : a)),
-            bids: authTokenRef.current ? [bid, ...withoutDup].slice(0, 500) : prev.bids,
+            bids: [bid, ...withoutDup].slice(0, 500),
           };
         });
         if (authTokenRef.current) {
@@ -2400,6 +2643,14 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
 
   const isAdmin = Boolean(authToken && authStatus.authenticated);
 
+  const myBids = useMemo(() => {
+    if (!currentBidderName) return [];
+    const lower = currentBidderName.toLowerCase();
+    const cached = loadCachedMyBids(currentBidderName);
+    const merged = mergeBidsList(snapshot.bids, cached);
+    return merged.filter((b) => (b.bidderNumber || '').toLowerCase() === lower);
+  }, [currentBidderName, snapshot.bids]);
+
   const value: AuctionContextValue = {
     artworks: snapshot.artworks,
     bids: snapshot.bids,
@@ -2410,6 +2661,8 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
     authStatus,
     isAdmin,
     currentBidderName,
+    hasBidderSession,
+    myBids,
     onSiteVerified: onSiteVerifiedState,
     setOnSiteVerified,
     loading,
@@ -2421,6 +2674,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
     logoutAdmin,
     registerBidder,
     loginExistingBidder,
+    refreshMyBids,
     placeBid,
     undoLastBid,
     awardAllLeadingLots,

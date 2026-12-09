@@ -110,6 +110,9 @@ interface BidderRecord {
   city: string;
   country: string;
   registeredAt: string;
+  pinSalt?: string;
+  pinHash?: string;
+  sessionToken?: string;
 }
 
 interface BidderSummary {
@@ -346,6 +349,26 @@ function timingSafeCompareText(a: string, b: string): boolean {
     return false;
   }
   return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function hashBidderPin(salt: string, pin: string): string {
+  return crypto.scryptSync(pin, salt, 32).toString('hex');
+}
+
+function sanitizeBillingProfile(b: BidderRecord) {
+  return {
+    bidderNumber: b.bidderNumber,
+    name: b.name,
+    companyName: b.companyName,
+    vatNumber: b.vatNumber,
+    email: b.email,
+    phone: b.phone,
+    street: b.street,
+    postalCode: b.postalCode,
+    city: b.city,
+    country: b.country,
+    registeredAt: b.registeredAt,
+  };
 }
 
 function signAdminToken(username: string): string {
@@ -668,22 +691,33 @@ async function startServer(): Promise<void> {
     });
   });
 
-  app.get('/api/bidders/check/:bidderNumber', (req, res) => {
-    const clean = (req.params.bidderNumber || '').trim().replace(/\s+/g, ' ');
-    if (clean.length < 2) {
-      res.json({ exists: false });
+  app.get('/api/bidders/check/:bidderNumber', bidderRegLimiter, (req, res) => {
+    const cleanName = (req.params.bidderNumber || '').trim().replace(/\s+/g, ' ');
+    const cleanPin = typeof req.query.pin === 'string' ? req.query.pin.trim() : '';
+    if (cleanName.length < 2 || !/^\d{4}$/.test(cleanPin)) {
+      res.json({ exists: false, reason: 'MISSING_FIELDS' });
       return;
     }
-    const lower = clean.toLowerCase();
+    const lowerName = cleanName.toLowerCase();
     const found = db.bidders.find(
-      (b) =>
-        b.bidderNumber.toLowerCase() === lower ||
-        b.name.toLowerCase() === lower ||
-        (lower.includes('@') && b.email && b.email.toLowerCase() === lower)
+      (b) => b.bidderNumber.toLowerCase() === lowerName || b.name.toLowerCase() === lowerName
     );
     if (!found) {
-      res.json({ exists: false, bidderNumber: clean });
+      res.json({ exists: false, reason: 'NOT_FOUND', bidderNumber: cleanName });
       return;
+    }
+    if (!found.pinHash || !found.pinSalt) {
+      res.json({ exists: false, reason: 'NO_PIN_SET', bidderNumber: found.bidderNumber });
+      return;
+    }
+    const expectedHash = hashBidderPin(found.pinSalt, cleanPin);
+    if (!timingSafeCompareText(expectedHash, found.pinHash)) {
+      res.json({ exists: false, reason: 'INVALID_PIN', bidderNumber: cleanName });
+      return;
+    }
+    if (!found.sessionToken) {
+      found.sessionToken = crypto.randomBytes(24).toString('hex');
+      persistDB();
     }
     res.json({
       exists: true,
@@ -691,6 +725,47 @@ async function startServer(): Promise<void> {
       name: found.name || found.bidderNumber,
       city: found.city,
       registeredAt: found.registeredAt,
+      sessionToken: found.sessionToken,
+    });
+  });
+
+  app.post('/api/bidders/verify', bidderRegLimiter, (req, res) => {
+    const rawName = typeof req.body?.name === 'string' ? req.body.name : '';
+    const rawPin = typeof req.body?.pin === 'string' ? req.body.pin : '';
+    const cleanName = rawName.trim().replace(/\s+/g, ' ');
+    const cleanPin = rawPin.trim();
+    if (cleanName.length < 2 || !/^\d{4}$/.test(cleanPin)) {
+      res.json({ exists: false, reason: 'MISSING_FIELDS' });
+      return;
+    }
+    const lowerName = cleanName.toLowerCase();
+    const found = db.bidders.find(
+      (b) => b.bidderNumber.toLowerCase() === lowerName || b.name.toLowerCase() === lowerName
+    );
+    if (!found) {
+      res.json({ exists: false, reason: 'NOT_FOUND', bidderNumber: cleanName });
+      return;
+    }
+    if (!found.pinHash || !found.pinSalt) {
+      res.json({ exists: false, reason: 'NO_PIN_SET', bidderNumber: found.bidderNumber });
+      return;
+    }
+    const expectedHash = hashBidderPin(found.pinSalt, cleanPin);
+    if (!timingSafeCompareText(expectedHash, found.pinHash)) {
+      res.json({ exists: false, reason: 'INVALID_PIN', bidderNumber: cleanName });
+      return;
+    }
+    if (!found.sessionToken) {
+      found.sessionToken = crypto.randomBytes(24).toString('hex');
+      persistDB();
+    }
+    res.json({
+      exists: true,
+      bidderNumber: found.bidderNumber,
+      name: found.name || found.bidderNumber,
+      city: found.city,
+      registeredAt: found.registeredAt,
+      sessionToken: found.sessionToken,
     });
   });
 
@@ -712,6 +787,7 @@ async function startServer(): Promise<void> {
     const postalCode = typeof req.body?.postalCode === 'string' ? req.body.postalCode.trim() : '';
     const city = typeof req.body?.city === 'string' ? req.body.city.trim() : '';
     const country = typeof req.body?.country === 'string' && req.body.country.trim() ? req.body.country.trim() : 'België';
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
 
     let normalizedVat = '';
     if (rawVat) {
@@ -743,18 +819,27 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    if (!/^\d{4}$/.test(pin)) {
+      res.status(400).json({
+        error: 'Kies een persoonlijke 4-cijferige code (precies 4 cijfers).',
+      });
+      return;
+    }
+
     const existingSameEmail = email
-      ? db.bidders.find((b) => b.email && b.email.toLowerCase() === email.toLowerCase())
+      ? db.bidders.find(
+          (b) =>
+            b.email &&
+            b.email.toLowerCase() === email.toLowerCase() &&
+            b.bidderNumber.toLowerCase() !== normalizedName.toLowerCase() &&
+            b.name.toLowerCase() !== normalizedName.toLowerCase()
+        )
       : undefined;
 
     if (existingSameEmail) {
-      res.json({
-        bidder: {
-          bidderNumber: existingSameEmail.bidderNumber,
-          city: existingSameEmail.city,
-          registeredAt: existingSameEmail.registeredAt,
-        },
-        existing: true,
+      res.status(409).json({
+        error:
+          'Dit e-mailadres is reeds geregistreerd op een andere naam. Gebruik "Al ingeschreven? Aanmelden" met jouw geregistreerde naam en 4-cijferige code.',
       });
       return;
     }
@@ -781,17 +866,33 @@ async function startServer(): Promise<void> {
     );
 
     if (existingByName) {
-      if (
-        existingByName.email &&
-        email &&
-        existingByName.email.toLowerCase() !== email.toLowerCase()
-      ) {
-        res.status(409).json({
-          error: `De naam "${normalizedName}" is al geregistreerd met een ander e-mailadres. Gebruik je e-mailadres bij "Al ingeschreven? Aanmelden".`,
-        });
-        return;
+      if (existingByName.pinHash && existingByName.pinSalt) {
+        const expectedHash = hashBidderPin(existingByName.pinSalt, pin);
+        if (!timingSafeCompareText(expectedHash, existingByName.pinHash)) {
+          res.status(409).json({
+            error: `De naam "${normalizedName}" is al geregistreerd met een andere 4-cijferige code. Meld je aan via "Al ingeschreven? Aanmelden" of voeg een tweede voornaam toe.`,
+          });
+          return;
+        }
+      } else {
+        if (
+          existingByName.email &&
+          email &&
+          existingByName.email.toLowerCase() !== email.toLowerCase()
+        ) {
+          res.status(409).json({
+            error: `De naam "${normalizedName}" is al geregistreerd met een ander e-mailadres. Gebruik jouw oorspronkelijke e-mailadres om een 4-cijferige code in te stellen.`,
+          });
+          return;
+        }
+        const salt = crypto.randomBytes(16).toString('hex');
+        existingByName.pinSalt = salt;
+        existingByName.pinHash = hashBidderPin(salt, pin);
       }
 
+      if (!existingByName.sessionToken) {
+        existingByName.sessionToken = crypto.randomBytes(24).toString('hex');
+      }
       if (!existingByName.name) existingByName.name = normalizedName;
       if (companyName) existingByName.companyName = companyName.slice(0, 120);
       if (normalizedVat) existingByName.vatNumber = normalizedVat;
@@ -808,12 +909,14 @@ async function startServer(): Promise<void> {
           bidderNumber: existingByName.bidderNumber,
           city: existingByName.city,
           registeredAt: existingByName.registeredAt,
+          sessionToken: existingByName.sessionToken,
         },
         existing: true,
       });
       return;
     }
 
+    const salt = crypto.randomBytes(16).toString('hex');
     const bidder: BidderRecord = {
       bidderNumber: normalizedName,
       name: normalizedName,
@@ -826,6 +929,9 @@ async function startServer(): Promise<void> {
       city: city.slice(0, 60),
       country: country.slice(0, 60),
       registeredAt: new Date().toISOString(),
+      pinSalt: salt,
+      pinHash: hashBidderPin(salt, pin),
+      sessionToken: crypto.randomBytes(24).toString('hex'),
     };
 
     db.bidders.push(bidder);
@@ -836,6 +942,7 @@ async function startServer(): Promise<void> {
         bidderNumber: bidder.bidderNumber,
         city: bidder.city,
         registeredAt: bidder.registeredAt,
+        sessionToken: bidder.sessionToken,
       },
       existing: false,
     });
@@ -844,7 +951,7 @@ async function startServer(): Promise<void> {
   // Vertrouwelijke facturatie-eindpunten uitsluitend voor aangemelde beheerders
   app.get('/api/admin/billing', requireAdmin, (_req, res) => {
     res.json({
-      bidders: db.bidders,
+      bidders: db.bidders.map(sanitizeBillingProfile),
       organizerSettings: db.organizerSettings,
     });
   });
@@ -903,7 +1010,7 @@ async function startServer(): Promise<void> {
 
     persistDB();
     broadcastState('bidder_updated');
-    res.json({ bidder });
+    res.json({ bidder: sanitizeBillingProfile(bidder) });
   });
 
   app.patch('/api/admin/invoice-settings', requireAdmin, (req, res) => {

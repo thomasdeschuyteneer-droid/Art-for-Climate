@@ -48,6 +48,7 @@ export interface BidderSummary {
   bidderNumber: string;
   city: string;
   registeredAt: string;
+  sessionToken?: string;
 }
 
 // Vertrouwelijk facturatieprofiel — uitsluitend voor facturatie & beheer

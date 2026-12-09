@@ -59,7 +59,7 @@ export function FavoriteButton({
           : 'Kunstwerk opslaan in favorieten'
       }
       title={saved ? 'Verwijder uit favorieten' : 'Bewaar bij favorieten'}
-      className={`min-h-[36px] min-w-[36px] rounded-[10px] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+      className={`relative z-10 min-h-[44px] min-w-[44px] rounded-[10px] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
         saved
           ? 'text-[#923636] bg-[#923636]/10 hover:bg-[#923636]/15'
           : 'text-[#5D6C7B] hover:text-[#923636] hover:bg-[#F7F7F7]'
