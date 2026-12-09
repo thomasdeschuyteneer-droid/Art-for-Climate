@@ -39,8 +39,22 @@ import {
 } from '../utils/format';
 import { QrCodeCard } from './QrCodeCard';
 import { ArtworkImageFrame } from './ArtworkImageFrame';
-import { InvoiceModal } from './InvoiceModal';
+import { InvoiceModal, type RecordedInvoiceMeta } from './InvoiceModal';
 import { ResetCatalogModal } from './ResetCatalogModal';
+
+const RECORDED_INVOICES_STORAGE_KEY = 'art_for_climate_recorded_invoices_v1';
+
+function loadRecordedInvoices(): Record<string, RecordedInvoiceMeta> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(RECORDED_INVOICES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, RecordedInvoiceMeta>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
 
 type AdminTab = 'biddesk' | 'overview' | 'inventory' | 'billing' | 'import' | 'qrcodes' | 'ledger';
 
@@ -130,8 +144,11 @@ export function AdminPanel() {
   const [invoiceTarget, setInvoiceTarget] = useState<{
     bidder: BidderBillingProfile;
     lots: Artwork[];
-    index: number;
+    invoiceNumber: string;
   } | null>(null);
+  const [recordedInvoices, setRecordedInvoices] = useState<Record<string, RecordedInvoiceMeta>>(() =>
+    loadRecordedInvoices()
+  );
   const [editingBilling, setEditingBilling] = useState<BidderBillingProfile | null>(null);
   const [settingsForm, setSettingsForm] = useState(organizerSettings);
   const [publicDomainInput, setPublicDomainInput] = useState(auctionState?.publicBaseUrl || '');
@@ -208,10 +225,37 @@ export function AdminPanel() {
     );
   }, [allKnownBidderNumbers, billingByBidderNumber]);
 
-  const openQuickInvoice = (
+  const getNextSequentialInvoiceNumber = (bidderNumber?: string) => {
+    if (bidderNumber && recordedInvoices[bidderNumber]?.invoiceNumber) {
+      return recordedInvoices[bidderNumber].invoiceNumber;
+    }
+    const currentYear = new Date().getFullYear();
+    let maxSeq = 0;
+    for (const meta of Object.values(recordedInvoices)) {
+      const match = String(meta.invoiceNumber || '').match(/(\d+)$/);
+      if (match) {
+        const num = Number.parseInt(match[1], 10);
+        if (Number.isFinite(num) && num > maxSeq) maxSeq = num;
+      }
+    }
+    return `${currentYear}-${String(maxSeq + 1).padStart(4, '0')}`;
+  };
+
+  const handleInvoiceUpdated = (meta: RecordedInvoiceMeta) => {
+    setRecordedInvoices((prev) => {
+      const next = { ...prev, [meta.bidderNumber]: meta };
+      try {
+        window.localStorage.setItem(RECORDED_INVOICES_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Negeer opslagfout
+      }
+      return next;
+    });
+  };
+
+  const openInvoiceModal = (
     targetBidder?: BidderBillingProfile,
-    lots?: Artwork[],
-    index = 1
+    lots?: Artwork[]
   ) => {
     const fallbackBidder: BidderBillingProfile =
       targetBidder ??
@@ -233,7 +277,7 @@ export function AdminPanel() {
     setInvoiceTarget({
       bidder: fallbackBidder,
       lots: resolvedLots,
-      index,
+      invoiceNumber: getNextSequentialInvoiceNumber(fallbackBidder.bidderNumber),
     });
   };
 
@@ -1663,7 +1707,7 @@ export function AdminPanel() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => openQuickInvoice(profile, leadingLots, idx + 1)}
+                              onClick={() => openInvoiceModal(profile, leadingLots)}
                               className={`min-h-[36px] px-3 py-1.5 rounded-[10px] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                                 leadingLots.length > 0
                                   ? 'bg-[#1E5941] hover:bg-[#19706D] text-white'
@@ -1889,10 +1933,9 @@ export function AdminPanel() {
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    openQuickInvoice(
+                                    openInvoiceModal(
                                       profile,
-                                      wonLotsByBidder.get(buyerNum) ?? [lot],
-                                      idx + 1
+                                      wonLotsByBidder.get(buyerNum) ?? [lot]
                                     )
                                   }
                                   className="min-h-[36px] px-3 py-1.5 rounded-[8px] bg-[#19706D] hover:bg-[#1E5941] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
@@ -2017,13 +2060,13 @@ export function AdminPanel() {
                     Facturatie &amp; Btw-overzicht
                   </h2>
                   <p className="text-xs text-[#5D6C7B] mt-0.5">
-                    Stel per koper een factuur op (één of meerdere kunstwerken samen) en download de officiële PDF rechtstreeks.
+                    Factureer op basis van de EenvoudigFactureren-werkwijze (nummering 2026-0001, prestatiedatum, betaling op zicht, Belgische OGM-mededeling en directe PDF-download).
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    onClick={() => openQuickInvoice(undefined, undefined, allKnownBidderNumbers.length + 1)}
+                    onClick={() => openInvoiceModal()}
                     className="min-h-[40px] px-4 py-2 rounded-[10px] bg-[#19706D] text-white hover:bg-[#1E5941] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2055,11 +2098,12 @@ export function AdminPanel() {
                         <th className="py-3 px-4 font-bold">Factuuradres</th>
                         <th className="py-3 px-4 font-bold">Gewonnen werken</th>
                         <th className="py-3 px-4 font-bold">Totaal</th>
+                        <th className="py-3 px-4 font-bold">Factuurstatus</th>
                         <th className="py-3 px-4 font-bold text-right">Factuur</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E5E5E5]">
-                      {allKnownBidderNumbers.map((num, idx) => {
+                      {allKnownBidderNumbers.map((num) => {
                         const profile: BidderBillingProfile = billingByBidderNumber.get(num) ?? {
                           bidderNumber: num,
                           name: num,
@@ -2075,6 +2119,7 @@ export function AdminPanel() {
                         };
                         const wonLots = wonLotsByBidder.get(num) ?? [];
                         const totalDue = wonLots.reduce((sum, l) => sum + l.currentBid, 0);
+                        const recorded = recordedInvoices[num];
 
                         return (
                           <tr key={num} className="hover:bg-[#F7F7F7]">
@@ -2115,6 +2160,35 @@ export function AdminPanel() {
                             <td className="py-3.5 px-4 font-mono font-bold text-[#363E49] tabular-nums whitespace-nowrap">
                               {totalDue > 0 ? formatEuro(totalDue) : '—'}
                             </td>
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              {recorded ? (
+                                <div className="space-y-0.5">
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                                      recorded.paymentStatus === 'paid'
+                                        ? 'bg-[#E3F1EC] text-[#1E5941]'
+                                        : 'bg-[#F0F3E1] text-[#363E49]'
+                                    }`}
+                                  >
+                                    {recorded.invoiceNumber} ·{' '}
+                                    {recorded.paymentStatus === 'paid'
+                                      ? 'Betaald'
+                                      : 'Openstaand · Op zicht'}
+                                  </span>
+                                  {recorded.structuredMessage && (
+                                    <p className="text-[10px] font-mono text-[#5D6C7B]">
+                                      {recorded.structuredMessage}
+                                    </p>
+                                  )}
+                                </div>
+                              ) : wonLots.length > 0 ? (
+                                <span className="text-xs font-medium text-[#5D6C7B]">
+                                  Nog op te maken
+                                </span>
+                              ) : (
+                                <span className="text-xs text-[#9CA3AF]">Geen werken</span>
+                              )}
+                            </td>
                             <td className="py-3.5 px-4 text-right whitespace-nowrap">
                               <div className="inline-flex items-center gap-2">
                                 <button
@@ -2126,18 +2200,20 @@ export function AdminPanel() {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => openQuickInvoice(profile, wonLots, idx + 1)}
+                                  onClick={() => openInvoiceModal(profile, wonLots)}
                                   className={`min-h-[36px] px-3 py-1.5 rounded-[8px] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                                    wonLots.length > 0
+                                    wonLots.length > 0 || recorded
                                       ? 'bg-[#19706D] hover:bg-[#1E5941] text-white'
                                       : 'border border-[#E5E5E5] bg-white text-[#363E49] hover:border-[#19706D]'
                                   }`}
                                 >
                                   <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                                   <span>
-                                    {wonLots.length > 0
-                                      ? `Factuur (${wonLots.length})`
-                                      : 'Factuur'}
+                                    {recorded
+                                      ? recorded.invoiceNumber
+                                      : wonLots.length > 0
+                                        ? `Factuur (${wonLots.length})`
+                                        : 'Factuur'}
                                   </span>
                                 </button>
                               </div>
@@ -2824,7 +2900,7 @@ export function AdminPanel() {
         </div>
       )}
 
-      {/* Quick Factuur & Directe PDF-download */}
+      {/* Factuur & Directe PDF-download (EenvoudigFactureren-werkwijze) */}
       {invoiceTarget && (
         <InvoiceModal
           open={Boolean(invoiceTarget)}
@@ -2835,8 +2911,12 @@ export function AdminPanel() {
           allBidders={allBidderBillingList}
           wonLotsByBidder={wonLotsByBidder}
           organizerSettings={organizerSettings}
-          defaultInvoiceNumber={`AFC-2026-${String(invoiceTarget.index).padStart(3, '0')}`}
+          defaultInvoiceNumber={invoiceTarget.invoiceNumber}
+          initialPaymentStatus={
+            recordedInvoices[invoiceTarget.bidder.bidderNumber]?.paymentStatus ?? 'unpaid'
+          }
           onSaveBuyerProfile={updateBillingProfile}
+          onInvoiceUpdated={handleInvoiceUpdated}
         />
       )}
 
