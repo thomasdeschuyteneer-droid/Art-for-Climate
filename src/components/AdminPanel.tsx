@@ -15,6 +15,7 @@ import {
   Printer,
   RotateCcw,
   Search,
+  ShieldCheck,
   Trash2,
   Undo2,
   Unlock,
@@ -187,6 +188,54 @@ export function AdminPanel() {
     for (const bid of bids) set.add(bid.bidderNumber);
     return Array.from(set).sort();
   }, [bidders, billingProfiles, bids, wonLotsByBidder]);
+
+  const allBidderBillingList = useMemo<BidderBillingProfile[]>(() => {
+    return allKnownBidderNumbers.map(
+      (num) =>
+        billingByBidderNumber.get(num) ?? {
+          bidderNumber: num,
+          name: num,
+          companyName: '',
+          vatNumber: '',
+          email: '',
+          phone: '',
+          street: '',
+          postalCode: '',
+          city: '',
+          country: 'België',
+          registeredAt: new Date().toISOString(),
+        }
+    );
+  }, [allKnownBidderNumbers, billingByBidderNumber]);
+
+  const openQuickInvoice = (
+    targetBidder?: BidderBillingProfile,
+    lots?: Artwork[],
+    index = 1
+  ) => {
+    const fallbackBidder: BidderBillingProfile =
+      targetBidder ??
+      allBidderBillingList[0] ?? {
+        bidderNumber: 'Koper',
+        name: '',
+        companyName: '',
+        vatNumber: '',
+        email: '',
+        phone: '',
+        street: '',
+        postalCode: '',
+        city: '',
+        country: 'België',
+        registeredAt: new Date().toISOString(),
+      };
+    const resolvedLots =
+      lots ?? (targetBidder ? wonLotsByBidder.get(targetBidder.bidderNumber) ?? [] : []);
+    setInvoiceTarget({
+      bidder: fallbackBidder,
+      lots: resolvedLots,
+      index,
+    });
+  };
 
   const artworkById = useMemo(() => {
     const map = new Map<string, Artwork>();
@@ -662,7 +711,7 @@ export function AdminPanel() {
 
   return (
     <div className="pb-24 md:pb-16">
-      <section className="bg-white border-b border-[#E5E5E5] no-print invoice-hidden-when-printing">
+      <section className="bg-white border-b border-[#E5E5E5] no-print">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col md:flex-row md:items-end justify-between gap-6">
           <div>
             <p className="text-xs uppercase tracking-widest text-[#19706D] font-bold">
@@ -737,7 +786,7 @@ export function AdminPanel() {
         </div>
       </section>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 invoice-hidden-when-printing">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
         {message && (
           <div className="mb-6 p-4 rounded-xl border border-[#B4C232]/60 bg-[#F0F3E1] text-xs font-bold text-[#1E5941] flex items-center justify-between gap-4 no-print">
             <span>{message}</span>
@@ -1612,22 +1661,22 @@ export function AdminPanel() {
                             >
                               Bewerk
                             </button>
-                            {leadingLots.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setInvoiceTarget({
-                                    bidder: profile,
-                                    lots: leadingLots,
-                                    index: idx + 1,
-                                  })
-                                }
-                                className="min-h-[36px] px-3 py-1.5 rounded-[10px] bg-[#1E5941] hover:bg-[#19706D] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>Factuur</span>
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => openQuickInvoice(profile, leadingLots, idx + 1)}
+                              className={`min-h-[36px] px-3 py-1.5 rounded-[10px] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                                leadingLots.length > 0
+                                  ? 'bg-[#1E5941] hover:bg-[#19706D] text-white'
+                                  : 'border border-[#E5E5E5] bg-white text-[#363E49] hover:border-[#19706D]'
+                              }`}
+                            >
+                              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>
+                                {leadingLots.length > 0
+                                  ? `Quick Factuur (${leadingLots.length})`
+                                  : 'Quick Factuur'}
+                              </span>
+                            </button>
                           </div>
                         </div>
 
@@ -1840,16 +1889,16 @@ export function AdminPanel() {
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setInvoiceTarget({
-                                      bidder: profile,
-                                      lots: wonLotsByBidder.get(buyerNum) ?? [lot],
-                                      index: idx + 1,
-                                    })
+                                    openQuickInvoice(
+                                      profile,
+                                      wonLotsByBidder.get(buyerNum) ?? [lot],
+                                      idx + 1
+                                    )
                                   }
-                                  className="min-h-[36px] px-3 py-1.5 rounded-[8px] bg-[#19706D] hover:bg-[#1E5941] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                  className="min-h-[36px] px-3 py-1.5 rounded-[8px] bg-[#19706D] hover:bg-[#1E5941] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                                 >
                                   <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>Factuur</span>
+                                  <span>Quick Factuur</span>
                                 </button>
                               </div>
                             </td>
@@ -1945,25 +1994,50 @@ export function AdminPanel() {
 
         {/* TAB 2: FACTURATIE & BTW-NUMMERS */}
         {activeTab === 'billing' && (
-          <div className="space-y-8">
+          <div className="space-y-6">
+            {/* GDPR & Dataminimalisatie waarborgkaart */}
+            <div className="border border-[#B4C232]/60 bg-[#F0F3E1]/65 rounded-2xl p-4 sm:p-5 flex items-start gap-3.5">
+              <div className="w-9 h-9 rounded-xl bg-white border border-[#B4C232]/50 text-[#1E5941] flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="text-xs text-[#363E49] leading-relaxed space-y-1">
+                <p className="font-bold text-[#1E5941]">
+                  GDPR / AVG &amp; Belgische facturatiewaarborgen actief
+                </p>
+                <p className="text-[#5D6C7B]">
+                  Alleen geauthenticeerde beheerders hebben toegang tot persoons- en btw-gegevens. In Quick Factuur zijn enkel de wettelijk vereiste gegevens zichtbaar (telefoonnummer wordt standaard weggelaten) en op elke gedownloade PDF wordt automatisch de GDPR-verwerkingsclausule en de wettelijke fiscale bewaartermijn (7 jaar voor kopers; 30 dagen wissing voor niet-kopers) vermeld.
+                </p>
+              </div>
+            </div>
+
             <div className="border border-[#E5E5E5] rounded-2xl bg-white overflow-hidden">
               <div className="p-5 sm:p-6 border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="font-display text-2xl font-bold text-[#19706D]">
-                    Facturatie per bieder (met btw-nummer)
+                    Quick Factuur &amp; Btw-overzicht
                   </h2>
                   <p className="text-xs text-[#5D6C7B] mt-0.5">
-                    Enkel zichtbaar in Beheer. Maak rechtstreeks een legale Belgische factuur op voor bieders met toegewezen werken.
+                    Stel per koper een factuur op (één of meerdere kunstwerken samen) en download de officiële PDF rechtstreeks.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleExportExcel}
-                  className="min-h-[40px] px-4 py-2 rounded-[10px] bg-[#1E5941] text-white hover:bg-[#19706D] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Exporteer facturatielijst (.xlsx)</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => openQuickInvoice(undefined, undefined, allKnownBidderNumbers.length + 1)}
+                    className="min-h-[40px] px-4 py-2 rounded-[10px] bg-[#19706D] text-white hover:bg-[#1E5941] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Nieuwe Quick Factuur</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportExcel}
+                    className="min-h-[40px] px-4 py-2 rounded-[10px] border border-[#E5E5E5] bg-white text-[#363E49] hover:border-[#19706D] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Exporteer facturatielijst (.xlsx)</span>
+                  </button>
+                </div>
               </div>
 
               {allKnownBidderNumbers.length === 0 ? (
@@ -2052,18 +2126,19 @@ export function AdminPanel() {
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={wonLots.length === 0}
-                                  onClick={() =>
-                                    setInvoiceTarget({
-                                      bidder: profile,
-                                      lots: wonLots,
-                                      index: idx + 1,
-                                    })
-                                  }
-                                  className="min-h-[36px] px-3 py-1.5 rounded-[8px] bg-[#19706D] hover:bg-[#1E5941] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                                  onClick={() => openQuickInvoice(profile, wonLots, idx + 1)}
+                                  className={`min-h-[36px] px-3 py-1.5 rounded-[8px] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                                    wonLots.length > 0
+                                      ? 'bg-[#19706D] hover:bg-[#1E5941] text-white'
+                                      : 'border border-[#E5E5E5] bg-white text-[#363E49] hover:border-[#19706D]'
+                                  }`}
                                 >
                                   <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>Factuur</span>
+                                  <span>
+                                    {wonLots.length > 0
+                                      ? `Quick Factuur (${wonLots.length})`
+                                      : 'Quick Factuur'}
+                                  </span>
                                 </button>
                               </div>
                             </td>
@@ -2164,6 +2239,30 @@ export function AdminPanel() {
                     onChange={(e) => setSettingsForm({ ...settingsForm, iban: e.target.value })}
                     placeholder="bv. BE68 0000 0000 0000"
                     className="w-full min-h-[40px] px-3 py-2 rounded-[10px] text-xs font-mono border border-[#E5E5E5]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#363E49] mb-1">
+                    BIC-code (voor SEPA QR-code op PDF)
+                  </label>
+                  <input
+                    type="text"
+                    value={settingsForm.bic}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, bic: e.target.value })}
+                    placeholder="bv. GEBABEBB"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-[10px] text-xs font-mono border border-[#E5E5E5]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#363E49] mb-1">
+                    Contact e-mailadres op factuur
+                  </label>
+                  <input
+                    type="email"
+                    value={settingsForm.email}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, email: e.target.value })}
+                    placeholder="info@leuven2030.be"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-[10px] text-xs border border-[#E5E5E5]"
                   />
                 </div>
               </div>
@@ -2725,15 +2824,19 @@ export function AdminPanel() {
         </div>
       )}
 
-      {/* Officiële Belgische Factuur */}
+      {/* Quick Factuur & Directe PDF-download */}
       {invoiceTarget && (
         <InvoiceModal
           open={Boolean(invoiceTarget)}
           onClose={() => setInvoiceTarget(null)}
           bidder={invoiceTarget.bidder}
           wonArtworks={invoiceTarget.lots}
+          allArtworks={artworks}
+          allBidders={allBidderBillingList}
+          wonLotsByBidder={wonLotsByBidder}
           organizerSettings={organizerSettings}
           defaultInvoiceNumber={`AFC-2026-${String(invoiceTarget.index).padStart(3, '0')}`}
+          onSaveBuyerProfile={updateBillingProfile}
         />
       )}
 

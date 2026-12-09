@@ -1,8 +1,7 @@
 import { Gavel, Heart, LogOut, UserCheck } from 'lucide-react';
 
 export type AppRoute =
-  | { view: 'home' }
-  | { view: 'gallery' }
+  | { view: 'home'; scrollToCatalog?: boolean }
   | { view: 'mybids' }
   | { view: 'favorites' }
   | { view: 'artwork'; artworkId: string }
@@ -31,7 +30,6 @@ export function HeaderNav({
 }: HeaderNavProps) {
   const publicNavItems: Array<{ label: string; view: AppRoute['view']; href: string; target: AppRoute }> = [
     { label: 'Startpagina', view: 'home', href: '/', target: { view: 'home' } },
-    { label: 'Kunstwerken', view: 'gallery', href: '/kunstwerken', target: { view: 'gallery' } },
     { label: 'Favorieten', view: 'favorites', href: '/favorieten', target: { view: 'favorites' } },
     { label: 'Mijn biedingen', view: 'mybids', href: '/mijn-biedingen', target: { view: 'mybids' } },
   ];
@@ -72,7 +70,7 @@ export function HeaderNav({
           {navItems.map((item) => {
             const isActive =
               route.view === item.view ||
-              (item.view === 'gallery' && route.view === 'artwork');
+              (item.view === 'home' && route.view === 'artwork');
             return (
               <a
                 key={item.view}

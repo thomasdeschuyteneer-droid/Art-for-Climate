@@ -14,6 +14,7 @@ import { useAuction } from '../context/AuctionContext';
 import {
   formatEuro,
   getSuggestedMinimumBid,
+  isUserHighestBidder,
 } from '../utils/format';
 import { ArtworkImageFrame } from './ArtworkImageFrame';
 import { FavoriteButton } from './FavoriteButton';
@@ -22,16 +23,19 @@ import type { AppRoute } from './HeaderNav';
 interface ArtworkDetailProps {
   artworkId: string;
   onNavigate: (next: AppRoute) => void;
+  onBackToCatalog?: () => void;
   onOpenBidderModal: () => void;
 }
 
 export function ArtworkDetail({
   artworkId,
   onNavigate,
+  onBackToCatalog,
   onOpenBidderModal,
 }: ArtworkDetailProps) {
   const {
     artworks,
+    myBids,
     auctionState,
     currentBidderName,
     placeBid,
@@ -111,7 +115,7 @@ export function ArtworkDetail({
         </p>
         <button
           type="button"
-          onClick={() => onNavigate({ view: 'gallery' })}
+          onClick={() => onNavigate({ view: 'home', scrollToCatalog: true })}
           className="mt-6 min-h-[44px] px-6 py-2.5 rounded-[12px] bg-[#3C7F90] text-white text-sm font-bold cursor-pointer"
         >
           Terug naar kunstwerken
@@ -122,10 +126,7 @@ export function ArtworkDetail({
 
   const isAuctionClosed = Boolean(auctionState?.auctionClosed);
   const isLotClosed = isAuctionClosed || artwork.status === 'sold' || artwork.status === 'passed';
-  const isUserLeading =
-    Boolean(currentBidderName) &&
-    artwork.currentBid > 0 &&
-    (artwork.highestBidderNumber || '').toLowerCase() === currentBidderName!.toLowerCase();
+  const isUserLeading = isUserHighestBidder(artwork, currentBidderName, myBids);
 
   const quickOptions =
     artwork.bidCount === 0 || artwork.currentBid === 0
@@ -190,7 +191,7 @@ export function ArtworkDetail({
       setPendingBidConfirmAmount(null);
       setBidFeedback({
         type: 'success',
-        text: `Bod van ${formatEuro(amountValue)} geregistreerd op naam van ${currentBidderName}.`,
+        text: `Bod van ${amountValue.toLocaleString('nl-BE')} EUR geregistreerd.`,
       });
     } catch (err) {
       setPendingBidConfirmAmount(null);
@@ -215,7 +216,7 @@ export function ArtworkDetail({
       <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[#E5E5E5]">
         <button
           type="button"
-          onClick={() => onNavigate({ view: 'gallery' })}
+          onClick={() => (onBackToCatalog ? onBackToCatalog() : onNavigate({ view: 'home' }))}
           className="min-h-[44px] inline-flex items-center gap-2 text-sm font-bold text-[#19706D] hover:text-[#363E49] cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
@@ -357,7 +358,7 @@ export function ArtworkDetail({
               <div className="p-3.5 rounded-xl bg-[#F0F3E1] border border-[#B4C232] text-[#1E5941] text-xs font-bold flex items-center gap-2">
                 <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>
-                  Jouw bod ({currentBidderName}) is momenteel het hoogste op dit kunstwerk.
+                  Bod van {artwork.currentBid.toLocaleString('nl-BE')} EUR geregistreerd — jij bent momenteel hoogste bieder.
                 </span>
               </div>
             )}
@@ -386,11 +387,8 @@ export function ArtworkDetail({
                     <>
                       <div className="flex items-center gap-2.5 min-w-0">
                         <UserCheck className="w-4 h-4 text-[#1E5941] shrink-0" aria-hidden="true" />
-                        <span className="text-xs text-[#363E49] truncate">
-                          Je biedt op naam van{' '}
-                          <span className="font-bold text-[#1E5941]">
-                            {currentBidderName}
-                          </span>
+                        <span className="text-xs font-semibold text-[#1E5941] truncate">
+                          Je bent aangemeld om te bieden
                         </span>
                       </div>
                       <button
@@ -520,7 +518,7 @@ export function ArtworkDetail({
                   id="confirm-bid-title"
                   className="font-display text-2xl font-bold text-[#363E49] mt-1"
                 >
-                  Wil je dit bod echt uitbrengen?
+                  Ben je zeker van je bod?
                 </h2>
               </div>
               <button
@@ -548,13 +546,6 @@ export function ArtworkDetail({
                 <span className="text-xs font-semibold text-[#5D6C7B]">Jouw bod</span>
                 <span className="font-mono text-2xl font-bold text-[#19706D] tabular-nums">
                   {formatEuro(pendingBidConfirmAmount)}
-                </span>
-              </div>
-
-              <div className="flex items-baseline justify-between gap-3 text-xs">
-                <span className="text-[#5D6C7B]">Op naam van</span>
-                <span className="font-bold text-[#1E5941] truncate">
-                  {currentBidderName}
                 </span>
               </div>
             </div>

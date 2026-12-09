@@ -1,9 +1,6 @@
-import { useMemo } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
-import { formatEuro } from '../utils/format';
-import { ArtworkImageFrame } from './ArtworkImageFrame';
-import { FavoriteButton } from './FavoriteButton';
+import { ArtworkGallery } from './ArtworkGallery';
 import type { AppRoute } from './HeaderNav';
 
 interface HomePageProps {
@@ -16,19 +13,12 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
 
   const isClosed = Boolean(auctionState?.auctionClosed);
 
-  const highlightedLots = useMemo(() => {
-    const preferredOrder = [10, 34, 36, 16, 46, 23];
-    const picked: typeof artworks = [];
-    for (const num of preferredOrder) {
-      const found = artworks.find((a) => a.lotNumber === num);
-      if (found) picked.push(found);
+  const scrollToCatalog = () => {
+    const el = document.getElementById('kunstwerken-catalogus');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-    for (const a of artworks) {
-      if (picked.length >= 6) break;
-      if (!picked.some((p) => p.id === a.id)) picked.push(a);
-    }
-    return picked.slice(0, 6);
-  }, [artworks]);
+  };
 
   return (
     <div className="pb-28 lg:pb-16">
@@ -62,7 +52,7 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
                 {currentBidderName ? (
                   <button
                     type="button"
-                    onClick={() => onNavigate({ view: 'gallery' })}
+                    onClick={scrollToCatalog}
                     className="min-h-[48px] px-7 py-3 rounded-[12px] bg-[#3C7F90] hover:bg-[#19706D] text-white text-sm font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <span>Bekijk kunstwerken &amp; bied</span>
@@ -150,9 +140,9 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
             </div>
             <div className="py-5 pl-4 lg:pl-6">
               <p className="text-xs font-bold uppercase tracking-widest text-[#5D6C7B]">
-                Goede doel
+                Ten voordele van
               </p>
-              <p className="font-display text-lg font-bold text-[#363E49] mt-1">
+              <p className="font-display text-lg font-bold text-[#19706D] mt-1">
                 Leuvens Klimaatfonds
               </p>
             </div>
@@ -160,100 +150,8 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
         </div>
       </section>
 
-      {/* Uitgelichte kunstwerken uit de catalogus */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 md:pt-14">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#E5E5E5]">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
-              Catalogus
-            </p>
-            <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#19706D] mt-1">
-              Een greep uit de collectie
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate({ view: 'gallery' })}
-            className="min-h-[42px] px-5 py-2 rounded-[12px] border border-[#3C7F90] text-[#3C7F90] hover:bg-[#3C7F90] hover:text-white text-xs font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span>Alle {artworks.length} kunstwerken</span>
-            <ArrowRight className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
-          {highlightedLots.map((artwork) => {
-            const hasBid = artwork.currentBid > 0;
-            const isLeading =
-              Boolean(currentBidderName) &&
-              hasBid &&
-              (artwork.highestBidderNumber || '').toLowerCase() === currentBidderName!.toLowerCase();
-
-            return (
-              <article
-                key={artwork.id}
-                className="flex flex-col bg-white border border-[#E5E5E5] rounded-2xl overflow-hidden transition-colors hover:border-[#19706D]"
-              >
-                <button
-                  type="button"
-                  onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
-                  className="aspect-[4/3] w-full overflow-hidden border-b border-[#E5E5E5] cursor-pointer group text-left"
-                >
-                  <ArtworkImageFrame
-                    src={artwork.imageUrl}
-                    alt={artwork.title ? `${artwork.title} door ${artwork.artist}` : artwork.artist}
-                    className="w-full h-full"
-                    imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                  />
-                </button>
-                <div className="p-5 flex-1 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-bold uppercase tracking-wider text-[#19706D] truncate">
-                        {artwork.category}
-                      </p>
-                      <FavoriteButton artworkId={artwork.id} lotNumber={artwork.lotNumber} />
-                    </div>
-                    {artwork.title ? (
-                      <>
-                        <h3 className="font-display text-xl font-bold text-[#363E49] mt-1.5 leading-snug">
-                          {artwork.title}
-                        </h3>
-                        <p className="text-sm text-[#5D6C7B] mt-1">{artwork.artist}</p>
-                      </>
-                    ) : (
-                      <h3 className="font-display text-xl font-bold text-[#363E49] mt-1.5 leading-snug">
-                        {artwork.artist}
-                      </h3>
-                    )}
-                  </div>
-
-                  <div className="mt-5 pt-4 border-t border-[#E5E5E5] flex items-center justify-between gap-4">
-                    <div>
-                      <p className="text-[11px] uppercase tracking-wider text-[#5D6C7B] flex items-center gap-1.5">
-                        <span>{hasBid ? 'Huidig bod' : 'Startprijs'}</span>
-                        {isLeading && (
-                          <span className="font-bold text-[#1E5941]">· Jouw bod</span>
-                        )}
-                      </p>
-                      <p className="font-mono text-lg font-bold text-[#19706D] tabular-nums">
-                        {formatEuro(hasBid ? artwork.currentBid : artwork.startingBid)}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
-                      className="min-h-[40px] px-4 py-2 rounded-[12px] bg-[#3C7F90] hover:bg-[#19706D] text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      Bekijk &amp; bied
-                    </button>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      </section>
+      {/* Alle kunstwerken rechtstreeks op de startpagina */}
+      <ArtworkGallery embedded onNavigate={onNavigate} />
 
       {/* Beknopte info Leuvens Klimaatfonds */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 md:pt-14">
@@ -271,10 +169,10 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
           </div>
           <button
             type="button"
-            onClick={() => onNavigate({ view: 'gallery' })}
+            onClick={scrollToCatalog}
             className="min-h-[44px] px-5 py-2.5 rounded-[12px] bg-[#1E5941] hover:bg-[#19706D] text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Bekijk kunstwerken
+            Terug naar kunstwerken
           </button>
         </div>
       </section>

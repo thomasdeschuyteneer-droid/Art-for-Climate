@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { ArrowRight, Award, Heart, Trash2 } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
-import { formatEuro } from '../utils/format';
+import { formatEuro, isUserHighestBidder } from '../utils/format';
 import { ArtworkImageFrame } from './ArtworkImageFrame';
 import { FavoriteButton } from './FavoriteButton';
 import type { AppRoute } from './HeaderNav';
@@ -14,6 +14,7 @@ interface FavoritesViewProps {
 export function FavoritesView({ onNavigate, onOpenBidderModal }: FavoritesViewProps) {
   const {
     artworks,
+    myBids,
     favoriteIds,
     currentBidderName,
     clearFavorites,
@@ -26,11 +27,8 @@ export function FavoritesView({ onNavigate, onOpenBidderModal }: FavoritesViewPr
 
   const leadingArtworks = useMemo(() => {
     if (!currentBidderName) return [];
-    const lower = currentBidderName.toLowerCase();
-    return artworks.filter(
-      (lot) => lot.currentBid > 0 && (lot.highestBidderNumber || '').toLowerCase() === lower
-    );
-  }, [artworks, currentBidderName]);
+    return artworks.filter((lot) => isUserHighestBidder(lot, currentBidderName, myBids));
+  }, [artworks, currentBidderName, myBids]);
 
   const leadingTotal = useMemo(
     () => leadingArtworks.reduce((sum, lot) => sum + lot.currentBid, 0),
@@ -53,7 +51,7 @@ export function FavoritesView({ onNavigate, onOpenBidderModal }: FavoritesViewPr
           <div className="flex flex-wrap items-center gap-3 shrink-0">
             <button
               type="button"
-              onClick={() => onNavigate({ view: 'gallery' })}
+              onClick={() => onNavigate({ view: 'home', scrollToCatalog: true })}
               className="min-h-[42px] px-4 py-2 rounded-[12px] border border-[#E5E5E5] bg-white text-xs font-bold text-[#363E49] hover:border-[#19706D] inline-flex items-center gap-2 cursor-pointer"
             >
               <span>Alle kunstwerken</span>
@@ -122,7 +120,7 @@ export function FavoritesView({ onNavigate, onOpenBidderModal }: FavoritesViewPr
             </p>
             <button
               type="button"
-              onClick={() => onNavigate({ view: 'gallery' })}
+              onClick={() => onNavigate({ view: 'home', scrollToCatalog: true })}
               className="mt-6 min-h-[44px] px-6 py-2.5 rounded-[12px] bg-[#3C7F90] hover:bg-[#19706D] text-white text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer"
             >
               <span>Bekijk collectie</span>
@@ -133,10 +131,7 @@ export function FavoritesView({ onNavigate, onOpenBidderModal }: FavoritesViewPr
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
             {favoriteArtworks.map((artwork) => {
               const hasBid = artwork.currentBid > 0;
-              const isLeading =
-                Boolean(currentBidderName) &&
-                hasBid &&
-                (artwork.highestBidderNumber || '').toLowerCase() === currentBidderName!.toLowerCase();
+              const isLeading = isUserHighestBidder(artwork, currentBidderName, myBids);
 
               return (
                 <article

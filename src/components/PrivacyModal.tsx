@@ -77,7 +77,7 @@ export function PrivacyModal({ open, onClose }: PrivacyModalProps) {
               4. Hoe lang bewaren wij gegevens &amp; jouw rechten
             </h3>
             <p className="text-[#5D6C7B]">
-              Gegevens van deelnemers zonder toegewezen kunstwerk worden na afloop en volledige afhandeling van de veiling gewist (ten laatste binnen 30 dagen). Facturatiegegevens van kopers worden conform de Belgische boekhoudwetgeving 7 jaar bewaard. Je hebt te allen tijde recht op inzage, verbetering of verwijdering via{' '}
+              Gegevens van deelnemers zonder toegewezen kunstwerk worden na afloop en volledige afhandeling van de veiling gewist (ten laatste binnen 30 dagen). Voor kopers wordt enkel de wettelijk vereiste informatie (naam of bedrijf, adres en eventueel btw-nummer; zonder telefoonnummer) opgenomen op de PDF-factuur en conform de Belgische boekhoudwetgeving 7 jaar bewaard. Je hebt te allen tijde recht op inzage, verbetering of verwijdering via{' '}
               <a
                 href="mailto:info@leuven2030.be"
                 className="font-bold text-[#19706D] underline hover:text-[#1E5941]"

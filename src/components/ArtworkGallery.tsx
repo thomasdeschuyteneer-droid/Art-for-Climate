@@ -1,17 +1,18 @@
 import { useMemo, useState } from 'react';
 import { Heart, LayoutGrid, Search, Table2 } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
-import { formatEuro } from '../utils/format';
+import { formatEuro, isUserHighestBidder } from '../utils/format';
 import { ArtworkImageFrame } from './ArtworkImageFrame';
 import { FavoriteButton } from './FavoriteButton';
 import type { AppRoute } from './HeaderNav';
 
 interface ArtworkGalleryProps {
   onNavigate: (next: AppRoute) => void;
+  embedded?: boolean;
 }
 
-export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
-  const { artworks, favoriteIds, currentBidderName, loading, error } = useAuction();
+export function ArtworkGallery({ onNavigate, embedded = false }: ArtworkGalleryProps) {
+  const { artworks, myBids, favoriteIds, currentBidderName, loading, error } = useAuction();
   const [categoryFilter, setCategoryFilter] = useState<string>('Alle werken');
   const [onlyFavorites, setOnlyFavorites] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -58,15 +59,28 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-12 pb-28 lg:pb-16">
+    <section
+      id={embedded ? 'kunstwerken-catalogus' : undefined}
+      className={
+        embedded
+          ? 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 md:pt-14'
+          : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-12 pb-28 lg:pb-16'
+      }
+    >
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-[#E5E5E5]">
         <div>
           <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
             Leuven 2030 · Veiling
           </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#19706D] mt-1">
-            Kunstwerken ({artworks.length})
-          </h1>
+          {embedded ? (
+            <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#19706D] mt-1">
+              Alle kunstwerken ({artworks.length})
+            </h2>
+          ) : (
+            <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#19706D] mt-1">
+              Kunstwerken ({artworks.length})
+            </h1>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -210,10 +224,7 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
               <tbody className="divide-y divide-[#E5E5E5] text-sm">
                 {filteredArtworks.map((artwork) => {
                   const hasBid = artwork.currentBid > 0;
-                  const isLeading =
-                    Boolean(currentBidderName) &&
-                    hasBid &&
-                    (artwork.highestBidderNumber || '').toLowerCase() === currentBidderName!.toLowerCase();
+                  const isLeading = isUserHighestBidder(artwork, currentBidderName, myBids);
 
                   return (
                     <tr
@@ -278,10 +289,7 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
         <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
           {filteredArtworks.map((artwork) => {
             const hasBid = artwork.currentBid > 0;
-            const isLeading =
-              Boolean(currentBidderName) &&
-              hasBid &&
-              (artwork.highestBidderNumber || '').toLowerCase() === currentBidderName!.toLowerCase();
+            const isLeading = isUserHighestBidder(artwork, currentBidderName, myBids);
 
             return (
               <article
@@ -358,6 +366,6 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
           })}
         </div>
       )}
-    </div>
+    </section>
   );
 }

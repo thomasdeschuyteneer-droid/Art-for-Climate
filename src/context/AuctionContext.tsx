@@ -113,6 +113,8 @@ const LOCAL_SNAPSHOT_KEY = 'art_for_climate_static_snapshot_v12c';
 const LOCAL_BILLING_KEY = 'art_for_climate_static_billing_v5';
 const LOCAL_PIN_KEY = 'art_for_climate_static_pins_v1';
 const LOCAL_SETTINGS_KEY = 'art_for_climate_static_settings_v5';
+const PUBLIC_ARTWORK_COLUMNS =
+  'id, lot_number, title, artist, artist_location, year, category, medium, dimensions, gallery_room, plinth_code, provenance, climate_impact, description, image_url, credit, estimate_low, estimate_high, starting_bid, current_bid, bid_count, status, created_at, updated_at';
 
 interface LocalBidderAuthRecord {
   pinSalt: string;
@@ -473,8 +475,9 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
   const refreshState = useCallback(async () => {
     if (isSupabaseConfigured && supabase) {
       try {
+        const artworkColumns = authTokenRef.current ? '*' : PUBLIC_ARTWORK_COLUMNS;
         const [artworksRes, stateRes] = await Promise.all([
-          supabase.from('artworks').select('*').order('lot_number', { ascending: true }),
+          supabase.from('artworks').select(artworkColumns).order('lot_number', { ascending: true }),
           supabase.from('auction_state').select('*').eq('id', 'main').maybeSingle(),
         ]);
 
@@ -484,7 +487,10 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
         const seedSnap = buildInitialSeedSnapshot();
         const mappedArtworks =
           artworksRes.data && artworksRes.data.length > 0
-            ? (artworksRes.data as ArtworkRow[]).map(mapArtworkRow)
+            ? (artworksRes.data as unknown as ArtworkRow[]).map((row) => {
+                const mapped = mapArtworkRow(row);
+                return authTokenRef.current ? mapped : { ...mapped, highestBidderNumber: null };
+              })
             : seedSnap.artworks;
         const mappedState = stateRes.data
           ? mapAuctionStateRow(stateRes.data as AuctionStateRow)
@@ -559,7 +565,11 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
-      const res = await fetch('/api/state');
+      const headers: Record<string, string> = {};
+      if (authTokenRef.current) {
+        headers.Authorization = `Bearer ${authTokenRef.current}`;
+      }
+      const res = await fetch('/api/state', { headers });
       const ct = res.headers.get('content-type') || '';
       if (!res.ok || !ct.includes('application/json')) {
         throw new Error('STATIC_HOSTING');
@@ -567,6 +577,27 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
       const data = (await res.json()) as AuctionSnapshot;
       if (!Array.isArray(data.artworks) || data.artworks.length === 0) {
         throw new Error('STATIC_HOSTING');
+      }
+      if (!authTokenRef.current && storedBidderNameRef.current && storedBidderTokenRef.current) {
+        try {
+          const myRes = await fetch('/api/bidders/my-bids', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: storedBidderNameRef.current,
+              sessionToken: storedBidderTokenRef.current,
+            }),
+          });
+          if (myRes.ok) {
+            const myData = (await myRes.json()) as { bids?: Bid[] };
+            if (Array.isArray(myData.bids)) {
+              data.bids = myData.bids;
+              saveCachedMyBids(myData.bids);
+            }
+          }
+        } catch {
+          // Gebruik lokale cache indien offline
+        }
       }
       backendAvailableRef.current = true;
       setBackendAvailable(true);
@@ -695,7 +726,10 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
               return;
             }
             if (payload.new && typeof payload.new === 'object') {
-              const updatedArtwork = mapArtworkRow(payload.new as ArtworkRow);
+              const rawMapped = mapArtworkRow(payload.new as ArtworkRow);
+              const updatedArtwork = authTokenRef.current
+                ? rawMapped
+                : { ...rawMapped, highestBidderNumber: null };
               setSnapshot((prev) => {
                 const exists = prev.artworks.some((a) => a.id === updatedArtwork.id);
                 const nextArtworks = exists
@@ -706,6 +740,9 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
                   artworks: nextArtworks.sort((a, b) => a.lotNumber - b.lotNumber),
                 };
               });
+              if (!authTokenRef.current && storedBidderNameRef.current && storedBidderTokenRef.current) {
+                void refreshMyBidsFor(storedBidderNameRef.current, storedBidderTokenRef.current);
+              }
             }
           }
         )
@@ -1741,7 +1778,10 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
 
         const result = rpcData as { bid: BidRow; artwork: ArtworkRow };
         const bid = mapBidRow(result.bid);
-        const artwork = mapArtworkRow(result.artwork);
+        const mappedArtwork = mapArtworkRow(result.artwork);
+        const artwork = authTokenRef.current
+          ? mappedArtwork
+          : { ...mappedArtwork, highestBidderNumber: null };
 
         if (
           storedBidderNameRef.current &&

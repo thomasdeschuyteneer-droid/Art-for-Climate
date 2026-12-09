@@ -444,17 +444,25 @@ function persistDB(): void {
   fs.renameSync(tempFile, DB_FILE);
 }
 
-// Publieke weergave zonder persoonsnamen van bieders (enkel biednummers)
-function getPublicSnapshot() {
-  const safeBidders: BidderSummary[] = db.bidders.map((b) => ({
-    bidderNumber: b.bidderNumber,
-    city: b.city,
-    registeredAt: b.registeredAt,
-  }));
+// Publieke weergave zonder persoonsnamen van bieders (GDPR)
+function getPublicSnapshot(includeAdminDetails = false) {
+  if (includeAdminDetails) {
+    const safeBidders: BidderSummary[] = db.bidders.map((b) => ({
+      bidderNumber: b.bidderNumber,
+      city: b.city,
+      registeredAt: b.registeredAt,
+    }));
+    return {
+      artworks: db.artworks,
+      bids: db.bids,
+      bidders: safeBidders,
+      auctionState: db.auctionState,
+    };
+  }
   return {
-    artworks: db.artworks,
-    bids: db.bids,
-    bidders: safeBidders,
+    artworks: db.artworks.map((a) => ({ ...a, highestBidderNumber: null })),
+    bids: [],
+    bidders: [],
     auctionState: db.auctionState,
   };
 }
@@ -659,8 +667,9 @@ async function startServer(): Promise<void> {
     res.json({ ok: true });
   });
 
-  app.get('/api/state', (_req, res) => {
-    res.json(getPublicSnapshot());
+  app.get('/api/state', (req, res) => {
+    const isAdmin = verifyAdminFromRequest(req) !== null;
+    res.json(getPublicSnapshot(isAdmin));
   });
 
   app.get('/api/events', (req, res) => {
@@ -767,6 +776,31 @@ async function startServer(): Promise<void> {
       registeredAt: found.registeredAt,
       sessionToken: found.sessionToken,
     });
+  });
+
+  app.post('/api/bidders/my-bids', (req, res) => {
+    const rawName = typeof req.body?.name === 'string' ? req.body.name : '';
+    const rawToken = typeof req.body?.sessionToken === 'string' ? req.body.sessionToken : '';
+    const cleanName = rawName.trim().replace(/\s+/g, ' ');
+    const cleanToken = rawToken.trim();
+    if (cleanName.length < 2 || !cleanToken) {
+      res.json({ bids: [] });
+      return;
+    }
+    const lowerName = cleanName.toLowerCase();
+    const found = db.bidders.find(
+      (b) => b.bidderNumber.toLowerCase() === lowerName || b.name.toLowerCase() === lowerName
+    );
+    if (!found || !found.sessionToken || !timingSafeCompareText(cleanToken, found.sessionToken)) {
+      res.json({ bids: [] });
+      return;
+    }
+    const matchedBids = db.bids.filter(
+      (b) =>
+        b.bidderNumber.toLowerCase() === found.bidderNumber.toLowerCase() ||
+        b.bidderNumber.toLowerCase() === found.name.toLowerCase()
+    );
+    res.json({ bids: matchedBids });
   });
 
   app.post('/api/bidders', bidderRegLimiter, (req, res) => {

@@ -4,7 +4,6 @@ import { AuctionProvider, useAuction } from './context/AuctionContext';
 import { HeaderNav, type AppRoute } from './components/HeaderNav';
 import { MobileTabBar } from './components/MobileTabBar';
 import { HomePage } from './components/HomePage';
-import { ArtworkGallery } from './components/ArtworkGallery';
 import { MyBidsView } from './components/MyBidsView';
 import { FavoritesView } from './components/FavoritesView';
 import { ArtworkDetail } from './components/ArtworkDetail';
@@ -12,6 +11,7 @@ import { AdminPanel } from './components/AdminPanel';
 import { AdminAuthGate, AdminLoginModal } from './components/AdminAuthGate';
 import { BidderModal } from './components/BidderModal';
 import { PrivacyModal } from './components/PrivacyModal';
+import { isUserHighestBidder } from './utils/format';
 
 function parseRouteFromLocation(): AppRoute {
   if (typeof window === 'undefined') return { view: 'home' };
@@ -26,7 +26,7 @@ function parseRouteFromLocation(): AppRoute {
     if (id) return { view: 'artwork', artworkId: id };
   }
   if (pathname === '/kunstwerken' || pathname === '/gallery' || pathname === '/live') {
-    return { view: 'gallery' };
+    return { view: 'home', scrollToCatalog: true };
   }
   if (pathname === '/mijn-biedingen' || pathname === '/my-bids' || pathname === '/bids') {
     return { view: 'mybids' };
@@ -47,8 +47,6 @@ function routeToPath(route: AppRoute): string {
   switch (route.view) {
     case 'home':
       return '/';
-    case 'gallery':
-      return '/kunstwerken';
     case 'mybids':
       return '/mijn-biedingen';
     case 'favorites':
@@ -72,10 +70,9 @@ function AuctionShell() {
   const activeFavoritesCount = artworks.filter((a) => favoriteIds.includes(a.id)).length;
   const myBidsCount = useMemo(() => {
     if (!currentBidderName) return 0;
-    const lower = currentBidderName.toLowerCase();
     const ids = new Set<string>(myBids.map((b) => b.artworkId));
     for (const a of artworks) {
-      if (a.currentBid > 0 && (a.highestBidderNumber || '').toLowerCase() === lower) {
+      if (isUserHighestBidder(a, currentBidderName, myBids)) {
         ids.add(a.id);
       }
     }
@@ -101,7 +98,22 @@ function AuctionShell() {
       window.history.pushState({}, '', targetPath);
     }
     setRoute(next);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (next.view === 'home' && next.scrollToCatalog) {
+      window.setTimeout(() => {
+        const el = document.getElementById('kunstwerken-catalogus');
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      }, 60);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleBackToCatalog = () => {
+    navigate({ view: 'home', scrollToCatalog: true });
   };
 
   const handleLogoutAdmin = () => {
@@ -132,7 +144,6 @@ function AuctionShell() {
             onOpenBidderModal={() => setBidderModalOpen(true)}
           />
         )}
-        {route.view === 'gallery' && <ArtworkGallery onNavigate={navigate} />}
         {route.view === 'mybids' && (
           <MyBidsView
             onNavigate={navigate}
@@ -149,6 +160,7 @@ function AuctionShell() {
           <ArtworkDetail
             artworkId={route.artworkId}
             onNavigate={navigate}
+            onBackToCatalog={handleBackToCatalog}
             onOpenBidderModal={() => setBidderModalOpen(true)}
           />
         )}
@@ -194,10 +206,10 @@ function AuctionShell() {
             </button>
             <button
               type="button"
-              onClick={() => navigate({ view: 'gallery' })}
+              onClick={() => navigate({ view: 'favorites' })}
               className="min-h-[36px] hover:text-[#19706D] cursor-pointer"
             >
-              Kunstwerken
+              Favorieten{activeFavoritesCount > 0 ? ` (${activeFavoritesCount})` : ''}
             </button>
             <button
               type="button"
@@ -205,13 +217,6 @@ function AuctionShell() {
               className="min-h-[36px] hover:text-[#19706D] cursor-pointer"
             >
               Mijn biedingen{myBidsCount > 0 ? ` (${myBidsCount})` : ''}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ view: 'favorites' })}
-              className="min-h-[36px] hover:text-[#19706D] cursor-pointer"
-            >
-              Favorieten{activeFavoritesCount > 0 ? ` (${activeFavoritesCount})` : ''}
             </button>
             <button
               type="button"

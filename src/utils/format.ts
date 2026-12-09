@@ -1,4 +1,21 @@
-import type { HammerStage, InvoiceVatMode, LotStatus } from '../types/auction';
+import type { Artwork, Bid, HammerStage, InvoiceVatMode, LotStatus } from '../types/auction';
+
+export function isUserHighestBidder(
+  artwork: Artwork,
+  currentBidderName: string | null,
+  myBids: Bid[]
+): boolean {
+  if (!currentBidderName || artwork.currentBid <= 0) return false;
+  if (
+    artwork.highestBidderNumber &&
+    artwork.highestBidderNumber.toLowerCase() === currentBidderName.toLowerCase()
+  ) {
+    return true;
+  }
+  return myBids.some(
+    (b) => b.artworkId === artwork.id && b.amount === artwork.currentBid
+  );
+}
 
 export function formatEuro(amount: number): string {
   return `€ ${amount.toLocaleString('nl-BE', {

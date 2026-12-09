@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { AlertTriangle, ArrowRight, Award, Gavel, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
-import { formatEuro } from '../utils/format';
+import { formatEuro, isUserHighestBidder } from '../utils/format';
 import { ArtworkImageFrame } from './ArtworkImageFrame';
 import { FavoriteButton } from './FavoriteButton';
 import type { AppRoute } from './HeaderNav';
@@ -69,9 +69,7 @@ export function MyBidsView({ onNavigate, onOpenBidderModal }: MyBidsViewProps) {
 
     // Voeg ook kunstwerken toe waar gebruiker op dit moment hoogste bieder is (bv. via Bieddesk)
     for (const artwork of artworks) {
-      const isLeadingNow =
-        artwork.currentBid > 0 &&
-        (artwork.highestBidderNumber || '').toLowerCase() === lowerName;
+      const isLeadingNow = isUserHighestBidder(artwork, currentBidderName, myBids);
       if (isLeadingNow) {
         const existing = grouped.get(artwork.id);
         if (!existing) {
@@ -93,9 +91,7 @@ export function MyBidsView({ onNavigate, onOpenBidderModal }: MyBidsViewProps) {
     for (const [artworkId, stats] of grouped.entries()) {
       const artwork = artworks.find((a) => a.id === artworkId);
       if (!artwork) continue;
-      const isWinning =
-        artwork.currentBid > 0 &&
-        (artwork.highestBidderNumber || '').toLowerCase() === lowerName;
+      const isWinning = isUserHighestBidder(artwork, currentBidderName, myBids);
       items.push({
         artwork,
         myHighestBid: stats.myHighestBid,
@@ -151,7 +147,7 @@ export function MyBidsView({ onNavigate, onOpenBidderModal }: MyBidsViewProps) {
             )}
             <button
               type="button"
-              onClick={() => onNavigate({ view: 'gallery' })}
+              onClick={() => onNavigate({ view: 'home', scrollToCatalog: true })}
               className="min-h-[42px] px-4 py-2 rounded-[12px] border border-[#E5E5E5] bg-white text-xs font-bold text-[#363E49] hover:border-[#19706D] inline-flex items-center gap-2 cursor-pointer"
             >
               <span>Alle kunstwerken</span>
@@ -182,7 +178,7 @@ export function MyBidsView({ onNavigate, onOpenBidderModal }: MyBidsViewProps) {
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate({ view: 'gallery' })}
+                onClick={() => onNavigate({ view: 'home', scrollToCatalog: true })}
                 className="min-h-[44px] px-5 py-2.5 rounded-[12px] border border-[#E5E5E5] bg-white hover:border-[#19706D] text-sm font-bold text-[#363E49] cursor-pointer"
               >
                 Bekijk kunstwerken
@@ -280,7 +276,7 @@ export function MyBidsView({ onNavigate, onOpenBidderModal }: MyBidsViewProps) {
                 </p>
                 <button
                   type="button"
-                  onClick={() => onNavigate({ view: 'gallery' })}
+                  onClick={() => onNavigate({ view: 'home', scrollToCatalog: true })}
                   className="mt-6 min-h-[44px] px-6 py-2.5 rounded-[12px] bg-[#3C7F90] hover:bg-[#19706D] text-white text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <span>Bekijk kunstwerken &amp; bied</span>

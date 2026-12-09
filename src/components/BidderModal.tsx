@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Award, ShieldCheck, X } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
-import { formatEuro, normalizePersonName, normalizeVatNumber } from '../utils/format';
+import { formatEuro, isUserHighestBidder, normalizePersonName, normalizeVatNumber } from '../utils/format';
 
 interface BidderModalProps {
   open: boolean;
@@ -20,6 +20,7 @@ export function BidderModal({
 }: BidderModalProps) {
   const {
     artworks,
+    myBids,
     auctionState,
     currentBidderName,
     registerBidder,
@@ -47,15 +48,12 @@ export function BidderModal({
 
   const activeStats = useMemo(() => {
     if (!currentBidderName) return null;
-    const lower = currentBidderName.toLowerCase();
-    const matched = artworks.filter(
-      (a) => (a.highestBidderNumber || '').toLowerCase() === lower
-    );
+    const matched = artworks.filter((a) => isUserHighestBidder(a, currentBidderName, myBids));
     const won = matched.filter((a) => a.status === 'sold' || Boolean(auctionState?.auctionClosed));
     const leading = matched.filter((a) => a.status === 'live' && !auctionState?.auctionClosed);
     const total = matched.reduce((sum, a) => sum + a.currentBid, 0);
     return { wonCount: won.length, leadingCount: leading.length, total };
-  }, [artworks, auctionState?.auctionClosed, currentBidderName]);
+  }, [artworks, auctionState?.auctionClosed, currentBidderName, myBids]);
 
   if (!open) return null;
 
