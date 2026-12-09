@@ -30,6 +30,7 @@ import {
   type InvoiceDocumentData,
   type InvoiceLineItem,
   type InvoicePaymentStatus,
+  type InvoicePaymentTerm,
 } from '../utils/invoicePdf';
 
 interface InvoiceModalProps {
@@ -106,15 +107,11 @@ export function InvoiceModal({
   onSaveBuyerProfile,
 }: InvoiceModalProps) {
   const todayIso = useMemo(() => toIsoDateInput(new Date()), []);
-  const defaultDueIso = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 14);
-    return toIsoDateInput(d);
-  }, []);
 
   const [invoiceNumber, setInvoiceNumber] = useState(defaultInvoiceNumber);
   const [issueDate, setIssueDate] = useState(todayIso);
-  const [dueDate, setDueDate] = useState(defaultDueIso);
+  const [dueDate, setDueDate] = useState(todayIso);
+  const [paymentTerm, setPaymentTerm] = useState<InvoicePaymentTerm>('op_zicht');
   const [paymentStatus, setPaymentStatus] = useState<InvoicePaymentStatus>('unpaid');
   const [vatMode, setVatMode] = useState<InvoiceVatMode>(organizerSettings.vatMode);
   const [buyer, setBuyer] = useState<InvoiceBuyerDetails>(() => profileToBuyer(bidder));
@@ -143,7 +140,8 @@ export function InvoiceModal({
     if (!open) return;
     setInvoiceNumber(defaultInvoiceNumber);
     setIssueDate(todayIso);
-    setDueDate(defaultDueIso);
+    setDueDate(todayIso);
+    setPaymentTerm('op_zicht');
     setPaymentStatus('unpaid');
     setVatMode(organizerSettings.vatMode);
     setBuyer(profileToBuyer(bidder));
@@ -159,7 +157,6 @@ export function InvoiceModal({
     organizerSettings.vatMode,
     defaultInvoiceNumber,
     todayIso,
-    defaultDueIso,
   ]);
 
   const includedArtworkIds = useMemo(
@@ -191,6 +188,7 @@ export function InvoiceModal({
       invoiceNumber,
       issueDate,
       dueDate,
+      paymentTerm,
       paymentStatus,
       vatMode,
       organizer: organizerSettings,
@@ -205,6 +203,7 @@ export function InvoiceModal({
       invoiceNumber,
       issueDate,
       dueDate,
+      paymentTerm,
       paymentStatus,
       vatMode,
       organizerSettings,
@@ -340,12 +339,43 @@ export function InvoiceModal({
   const issueDateDisplay = formatDateBelgian(parseIsoDateLocal(issueDate));
   const dueDateDisplay = formatDateBelgian(parseIsoDateLocal(dueDate));
 
+  const isOnSight = paymentTerm === 'op_zicht' || dueDate <= issueDate;
+
+  const handleIssueDateChange = (nextIssue: string) => {
+    setIssueDate(nextIssue);
+    if (paymentTerm === 'op_zicht') {
+      setDueDate(nextIssue);
+    } else if (paymentTerm === '14_days') {
+      const d = parseIsoDateLocal(nextIssue);
+      d.setDate(d.getDate() + 14);
+      setDueDate(toIsoDateInput(d));
+    } else if (paymentTerm === '30_days') {
+      const d = parseIsoDateLocal(nextIssue);
+      d.setDate(d.getDate() + 30);
+      setDueDate(toIsoDateInput(d));
+    }
+  };
+
+  const handlePaymentTermChange = (nextTerm: InvoicePaymentTerm) => {
+    setPaymentTerm(nextTerm);
+    const base = parseIsoDateLocal(issueDate);
+    if (nextTerm === 'op_zicht') {
+      setDueDate(issueDate);
+    } else if (nextTerm === '14_days') {
+      base.setDate(base.getDate() + 14);
+      setDueDate(toIsoDateInput(base));
+    } else if (nextTerm === '30_days') {
+      base.setDate(base.getDate() + 30);
+      setDueDate(toIsoDateInput(base));
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#363E49]/55 backdrop-blur-xs p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={`Quick Factuur ${invoiceNumber}`}
+      aria-label={`Factuur ${invoiceNumber}`}
     >
       <div className="w-full max-w-[1360px] h-full sm:h-[94vh] bg-white sm:rounded-2xl border border-[#E5E5E5] shadow-2xl flex flex-col overflow-hidden">
         {/* Top SaaS Bar */}
@@ -360,7 +390,7 @@ export function InvoiceModal({
                 <span>/</span>
                 <span>Facturatie</span>
                 <span>/</span>
-                <span className="text-[#19706D] font-bold">Quick Factuur</span>
+                <span className="text-[#19706D] font-bold">Factuur</span>
               </div>
               <div className="flex flex-wrap items-center gap-2.5 mt-0.5">
                 <h2 className="font-display text-lg font-bold text-[#363E49] truncate">
@@ -401,7 +431,7 @@ export function InvoiceModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Sluit Quick Factuur"
+              aria-label="Sluit factuur"
               className="min-h-[42px] min-w-[42px] rounded-[10px] border border-[#E5E5E5] bg-white text-[#5D6C7B] hover:text-[#363E49] flex items-center justify-center cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -409,9 +439,9 @@ export function InvoiceModal({
           </div>
         </div>
 
-        {/* Two-Pane Quick Factuur Workspace */}
+        {/* Two-Pane Factuur Workspace */}
         <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[430px_minmax(0,1fr)] overflow-hidden">
-          {/* LEFT: Quick Factuur Composer */}
+          {/* LEFT: Factuur Composer */}
           <div className="bg-[#F7F7F7] border-b lg:border-b-0 lg:border-r border-[#E5E5E5] p-4 sm:p-5 overflow-y-auto space-y-5">
             {actionError && (
               <div className="p-3 rounded-xl border border-[#923636]/40 bg-red-50 text-xs font-semibold text-[#923636]">
@@ -604,10 +634,29 @@ export function InvoiceModal({
                     id="qf-issue-date"
                     type="date"
                     value={issueDate}
-                    onChange={(e) => setIssueDate(e.target.value)}
+                    onChange={(e) => handleIssueDateChange(e.target.value)}
                     className="w-full min-h-[36px] px-2.5 py-1.5 rounded-[8px] border border-[#E5E5E5] font-mono text-xs text-[#363E49]"
                   />
                 </div>
+                <div>
+                  <label htmlFor="qf-payment-term" className="block text-[11px] font-bold text-[#5D6C7B] mb-1">
+                    Betaaltermijn
+                  </label>
+                  <select
+                    id="qf-payment-term"
+                    value={paymentTerm}
+                    onChange={(e) => handlePaymentTermChange(e.target.value as InvoicePaymentTerm)}
+                    className="w-full min-h-[36px] px-2.5 py-1.5 rounded-[8px] border border-[#E5E5E5] bg-white text-xs font-semibold text-[#363E49]"
+                  >
+                    <option value="op_zicht">Op zicht (direct te betalen)</option>
+                    <option value="14_days">Binnen 14 dagen</option>
+                    <option value="30_days">Binnen 30 dagen</option>
+                    <option value="custom">Aangepaste vervaldatum</option>
+                  </select>
+                </div>
+              </div>
+
+              {paymentTerm !== 'op_zicht' && (
                 <div>
                   <label htmlFor="qf-due-date" className="block text-[11px] font-bold text-[#5D6C7B] mb-1">
                     Vervaldatum
@@ -616,11 +665,14 @@ export function InvoiceModal({
                     id="qf-due-date"
                     type="date"
                     value={dueDate}
-                    onChange={(e) => setDueDate(e.target.value)}
+                    onChange={(e) => {
+                      setPaymentTerm('custom');
+                      setDueDate(e.target.value);
+                    }}
                     className="w-full min-h-[36px] px-2.5 py-1.5 rounded-[8px] border border-[#E5E5E5] font-mono text-xs text-[#363E49]"
                   />
                 </div>
-              </div>
+              )}
 
               <div>
                 <label htmlFor="qf-vat-mode" className="block text-[11px] font-bold text-[#5D6C7B] mb-1">
@@ -843,7 +895,7 @@ export function InvoiceModal({
             </section>
           </div>
 
-          {/* RIGHT: Live Quick Factuur A4 Preview */}
+          {/* RIGHT: Live Factuur A4 Preview */}
           <div className="bg-[#EAEEF1] p-4 sm:p-8 overflow-y-auto">
             <div className="max-w-[794px] mx-auto bg-white rounded-xl border border-[#E5E5E5] shadow-md overflow-hidden">
               {/* Top teal strip */}
@@ -897,9 +949,9 @@ export function InvoiceModal({
                         </dd>
                       </div>
                       <div className="flex sm:justify-end gap-3">
-                        <dt className="text-[#5D6C7B]">Vervaldatum:</dt>
-                        <dd className="font-mono text-[#363E49] tabular-nums">
-                          {dueDateDisplay}
+                        <dt className="text-[#5D6C7B]">Betaaltermijn:</dt>
+                        <dd className="font-mono font-bold text-[#363E49] tabular-nums">
+                          {isOnSight ? 'Op zicht' : `Tot ${dueDateDisplay}`}
                         </dd>
                       </div>
                     </dl>
@@ -1083,8 +1135,16 @@ export function InvoiceModal({
                       </p>
                     ) : (
                       <p className="text-[#363E49]">
-                        Gelieve <strong className="font-mono">{formatEuroExact(totalAmount)}</strong> uiterlijk op{' '}
-                        <strong className="font-mono">{dueDateDisplay}</strong> over te schrijven
+                        <strong>{isOnSight ? 'Betaling op zicht:' : 'Betaling voor vervaldatum:'}</strong>{' '}
+                        Gelieve <strong className="font-mono">{formatEuroExact(totalAmount)}</strong>{' '}
+                        {isOnSight ? (
+                          <strong>onmiddellijk op zicht</strong>
+                        ) : (
+                          <>
+                            uiterlijk op <strong className="font-mono">{dueDateDisplay}</strong>
+                          </>
+                        )}{' '}
+                        over te schrijven
                         {organizerSettings.iban ? (
                           <>
                             {' '}op rekening{' '}

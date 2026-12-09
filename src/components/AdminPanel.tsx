@@ -1673,8 +1673,8 @@ export function AdminPanel() {
                               <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>
                                 {leadingLots.length > 0
-                                  ? `Quick Factuur (${leadingLots.length})`
-                                  : 'Quick Factuur'}
+                                  ? `Factuur (${leadingLots.length})`
+                                  : 'Factuur'}
                               </span>
                             </button>
                           </div>
@@ -1898,7 +1898,7 @@ export function AdminPanel() {
                                   className="min-h-[36px] px-3 py-1.5 rounded-[8px] bg-[#19706D] hover:bg-[#1E5941] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                                 >
                                   <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>Quick Factuur</span>
+                                  <span>Factuur</span>
                                 </button>
                               </div>
                             </td>
@@ -2005,7 +2005,7 @@ export function AdminPanel() {
                   GDPR / AVG &amp; Belgische facturatiewaarborgen actief
                 </p>
                 <p className="text-[#5D6C7B]">
-                  Alleen geauthenticeerde beheerders hebben toegang tot persoons- en btw-gegevens. In Quick Factuur zijn enkel de wettelijk vereiste gegevens zichtbaar (telefoonnummer wordt standaard weggelaten) en op elke gedownloade PDF wordt automatisch de GDPR-verwerkingsclausule en de wettelijke fiscale bewaartermijn (7 jaar voor kopers; 30 dagen wissing voor niet-kopers) vermeld.
+                  Alleen geauthenticeerde beheerders hebben toegang tot persoons- en btw-gegevens. Op elke factuur zijn enkel de wettelijk vereiste gegevens zichtbaar (telefoonnummer wordt standaard weggelaten) en op elke gedownloade PDF wordt automatisch de GDPR-verwerkingsclausule en de wettelijke fiscale bewaartermijn (7 jaar voor kopers; 30 dagen wissing voor niet-kopers) vermeld.
                 </p>
               </div>
             </div>
@@ -2014,7 +2014,7 @@ export function AdminPanel() {
               <div className="p-5 sm:p-6 border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="font-display text-2xl font-bold text-[#19706D]">
-                    Quick Factuur &amp; Btw-overzicht
+                    Facturatie &amp; Btw-overzicht
                   </h2>
                   <p className="text-xs text-[#5D6C7B] mt-0.5">
                     Stel per koper een factuur op (één of meerdere kunstwerken samen) en download de officiële PDF rechtstreeks.
@@ -2027,7 +2027,7 @@ export function AdminPanel() {
                     className="min-h-[40px] px-4 py-2 rounded-[10px] bg-[#19706D] text-white hover:bg-[#1E5941] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Nieuwe Quick Factuur</span>
+                    <span>Nieuwe factuur</span>
                   </button>
                   <button
                     type="button"
@@ -2136,8 +2136,8 @@ export function AdminPanel() {
                                   <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                                   <span>
                                     {wonLots.length > 0
-                                      ? `Quick Factuur (${wonLots.length})`
-                                      : 'Quick Factuur'}
+                                      ? `Factuur (${wonLots.length})`
+                                      : 'Factuur'}
                                   </span>
                                 </button>
                               </div>

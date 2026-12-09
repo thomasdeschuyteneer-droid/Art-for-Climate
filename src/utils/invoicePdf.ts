@@ -4,6 +4,7 @@ import type { InvoiceOrganizerSettings, InvoiceVatMode } from '../types/auction'
 import { formatDateBelgian, formatEuroExact, getVatModeDetails } from './format';
 
 export type InvoicePaymentStatus = 'unpaid' | 'paid';
+export type InvoicePaymentTerm = 'op_zicht' | '14_days' | '30_days' | 'custom';
 
 export interface InvoiceLineItem {
   id: string;
@@ -31,6 +32,7 @@ export interface InvoiceDocumentData {
   invoiceNumber: string;
   issueDate: string; // YYYY-MM-DD
   dueDate: string; // YYYY-MM-DD
+  paymentTerm?: InvoicePaymentTerm;
   paymentStatus: InvoicePaymentStatus;
   vatMode: InvoiceVatMode;
   organizer: InvoiceOrganizerSettings;
@@ -240,11 +242,14 @@ export async function downloadInvoicePdf(data: InvoiceDocumentData): Promise<str
   doc.text(statusText, badgeX + badgeW / 2, badgeY + 3.8, { align: 'center' });
 
   // Metadatablok rechts onder status
+  const isOnSight =
+    data.paymentTerm === 'op_zicht' ||
+    (!data.paymentTerm && data.dueDate <= data.issueDate);
   let metaY = badgeY + 10.5;
   const metaRows: Array<[string, string, boolean]> = [
     ['Factuurnummer:', safeInvoiceNum, true],
     ['Factuurdatum:', issueLabel, false],
-    ['Vervaldatum:', dueLabel, false],
+    ['Betaaltermijn:', isOnSight ? 'Op zicht' : `Tot ${dueLabel}`, isOnSight],
   ];
   for (const [label, val, bold] of metaRows) {
     doc.setFont('helvetica', 'normal');
@@ -564,9 +569,14 @@ export async function downloadInvoicePdf(data: InvoiceDocumentData): Promise<str
   const payParagraph =
     data.paymentStatus === 'paid'
       ? `Deze factuur ten bedrage van ${formatEuroExact(totalAmount)} werd reeds voldaan ten voordele van het Leuvens Klimaatfonds. Hartelijk dank voor uw steun.`
-      : data.organizer.iban
-        ? `Gelieve ${formatEuroExact(totalAmount)} uiterlijk op ${dueLabel} over te schrijven op rekening ${data.organizer.iban}${data.organizer.bic ? ` (BIC: ${data.organizer.bic})` : ''} t.n.v. ${data.organizer.legalName} met mededeling "${data.referenceText || safeInvoiceNum}". Scan de QR-code met uw bankapp voor directe betaling.`
-        : `Gelieve ${formatEuroExact(totalAmount)} uiterlijk op ${dueLabel} over te schrijven op het rekeningnummer van ${data.organizer.legalName} met mededeling "${data.referenceText || safeInvoiceNum}".`;
+      : (() => {
+          const timingPhrase = isOnSight
+            ? 'onmiddellijk op zicht over te schrijven'
+            : `uiterlijk op ${dueLabel} over te schrijven`;
+          return data.organizer.iban
+            ? `Betaling ${isOnSight ? 'op zicht' : 'voor vervaldatum'}: gelieve ${formatEuroExact(totalAmount)} ${timingPhrase} op rekening ${data.organizer.iban}${data.organizer.bic ? ` (BIC: ${data.organizer.bic})` : ''} t.n.v. ${data.organizer.legalName} met mededeling "${data.referenceText || safeInvoiceNum}". Scan de QR-code met uw bankapp voor directe betaling.`
+            : `Betaling ${isOnSight ? 'op zicht' : 'voor vervaldatum'}: gelieve ${formatEuroExact(totalAmount)} ${timingPhrase} op het rekeningnummer van ${data.organizer.legalName} met mededeling "${data.referenceText || safeInvoiceNum}".`;
+        })();
 
   const payLines = doc.splitTextToSize(payParagraph, payTextW) as string[];
   doc.text(payLines, payTextX, y + 10.5);
