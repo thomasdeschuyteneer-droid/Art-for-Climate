@@ -172,7 +172,7 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
         <div className="flex items-start justify-between gap-4 border-b border-[#E5E5E5] pb-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
-              Leuven 2030 · Stille veiling
+              Leuven 2030 · Veiling
             </p>
             <h2 id="bidder-modal-title" className="font-display text-2xl font-bold text-[#363E49] mt-1">
               Inschrijven om te bieden
@@ -312,7 +312,7 @@ export function BidderModal({ open, onClose, onNavigateFavorites }: BidderModalP
             <div className="p-3.5 rounded-xl bg-[#DEE9EC]/50 border border-[#DEE9EC] flex items-start gap-3">
               <ShieldCheck className="w-4 h-4 text-[#19706D] shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-xs text-[#363E49] leading-relaxed">
-                Registreer eenmalig op jouw naam om rechtstreeks een bod uit te brengen in de stille veiling.
+                Registreer eenmalig op jouw naam om rechtstreeks een bod uit te brengen in de veiling.
               </p>
             </div>
 

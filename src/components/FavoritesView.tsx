@@ -1,11 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ArrowRight, Award, Heart, Trash2 } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
-import {
-  M_LEUVEN_ROOMS,
-  formatEuro,
-  formatLotNumber,
-} from '../utils/format';
+import { formatEuro } from '../utils/format';
 import { ArtworkImageFrame } from './ArtworkImageFrame';
 import { FavoriteButton } from './FavoriteButton';
 import type { AppRoute } from './HeaderNav';
@@ -22,7 +18,6 @@ export function FavoritesView({ onNavigate, onOpenBidderModal }: FavoritesViewPr
     currentBidderName,
     clearFavorites,
   } = useAuction();
-  const [roomFilter, setRoomFilter] = useState<string>('Alle zalen');
 
   const favoriteArtworks = useMemo(() => {
     const idSet = new Set(favoriteIds);
@@ -41,11 +36,6 @@ export function FavoritesView({ onNavigate, onOpenBidderModal }: FavoritesViewPr
     () => leadingArtworks.reduce((sum, lot) => sum + lot.currentBid, 0),
     [leadingArtworks]
   );
-
-  const visibleFavorites = useMemo(() => {
-    if (roomFilter === 'Alle zalen') return favoriteArtworks;
-    return favoriteArtworks.filter((lot) => lot.galleryRoom === roomFilter);
-  }, [favoriteArtworks, roomFilter]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-12 pb-24 md:pb-16 space-y-8">
@@ -94,15 +84,15 @@ export function FavoritesView({ onNavigate, onOpenBidderModal }: FavoritesViewPr
                   <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>
                     {leadingArtworks.length === 0
-                      ? 'Je hebt nog geen hoogste bod in de stille veiling.'
+                      ? 'Je hebt nog geen hoogste bod in de veiling.'
                       : `Momenteel hoogste bod op ${leadingArtworks.length} ${
                           leadingArtworks.length === 1 ? 'kunstwerk' : 'kunstwerken'
                         } (${formatEuro(leadingTotal)})`}
                   </span>
                 </p>
                 {leadingArtworks.length > 0 && (
-                  <p className="text-xs text-[#363E49] mt-0.5 font-mono">
-                    {leadingArtworks.map((l) => formatLotNumber(l.lotNumber)).join(' · ')}
+                  <p className="text-xs text-[#363E49] mt-0.5 font-medium">
+                    {leadingArtworks.map((l) => l.title || l.artist).join(' · ')}
                   </p>
                 )}
               </div>
@@ -118,27 +108,6 @@ export function FavoritesView({ onNavigate, onOpenBidderModal }: FavoritesViewPr
             )}
           </div>
         ) : null}
-
-        {favoriteArtworks.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter favorieten op zaal">
-              {(['Alle zalen', ...M_LEUVEN_ROOMS] as const).map((room) => (
-                <button
-                  key={room}
-                  type="button"
-                  onClick={() => setRoomFilter(room)}
-                  className={`min-h-[38px] px-3.5 py-1.5 rounded-[10px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    roomFilter === room
-                      ? 'bg-[#3C7F90] text-white'
-                      : 'bg-white border border-[#E5E5E5] text-[#5D6C7B] hover:text-[#363E49]'
-                  }`}
-                >
-                  {room}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
 
         {favoriteArtworks.length === 0 ? (
           <div className="py-14 px-6 text-center bg-white border border-[#E5E5E5] rounded-2xl max-w-2xl mx-auto">
@@ -160,22 +129,9 @@ export function FavoritesView({ onNavigate, onOpenBidderModal }: FavoritesViewPr
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
-        ) : visibleFavorites.length === 0 ? (
-          <div className="py-12 px-6 text-center bg-white border border-[#E5E5E5] rounded-2xl">
-            <p className="font-display text-xl font-bold text-[#363E49]">
-              Geen favorieten in {roomFilter}
-            </p>
-            <button
-              type="button"
-              onClick={() => setRoomFilter('Alle zalen')}
-              className="mt-4 min-h-[42px] px-5 py-2 rounded-[12px] bg-[#3C7F90] text-white text-xs font-bold cursor-pointer"
-            >
-              Toon alle favorieten ({favoriteArtworks.length})
-            </button>
-          </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
-            {visibleFavorites.map((artwork) => {
+            {favoriteArtworks.map((artwork) => {
               const hasBid = artwork.currentBid > 0;
               const isLeading =
                 Boolean(currentBidderName) &&
@@ -203,13 +159,9 @@ export function FavoritesView({ onNavigate, onOpenBidderModal }: FavoritesViewPr
                   <div className="p-5 flex-1 flex flex-col justify-between">
                     <div>
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-2 text-[#5D6C7B] font-mono tabular-nums min-w-0">
-                          <span className="font-bold text-[#19706D] shrink-0">
-                            {formatLotNumber(artwork.lotNumber)}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="truncate">{artwork.galleryRoom}</span>
-                        </div>
+                        <span className="font-bold uppercase tracking-wider text-[#19706D] truncate">
+                          {artwork.category}
+                        </span>
                         <FavoriteButton artworkId={artwork.id} lotNumber={artwork.lotNumber} />
                       </div>
 

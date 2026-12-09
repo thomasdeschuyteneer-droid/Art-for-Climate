@@ -13,7 +13,6 @@ import {
 import { useAuction } from '../context/AuctionContext';
 import {
   formatEuro,
-  formatLotNumber,
   getSuggestedMinimumBid,
 } from '../utils/format';
 import { ArtworkImageFrame } from './ArtworkImageFrame';
@@ -275,16 +274,12 @@ export function ArtworkDetail({
           )}
         </div>
 
-        {/* Rechterkolom: Kunstwerkgegevens & Stille Veiling Biedbox */}
+        {/* Rechterkolom: Kunstwerkgegevens & Veiling Biedbox */}
         <div className="lg:col-span-6 space-y-6">
           <div>
             <div className="flex items-center justify-between gap-3">
-              <p className="font-mono text-xs uppercase tracking-widest text-[#5D6C7B] tabular-nums">
-                <span className="font-bold text-[#19706D]">
-                  {formatLotNumber(artwork.lotNumber)}
-                </span>
-                <span className="mx-2" aria-hidden="true">·</span>
-                <span>{artwork.galleryRoom}</span>
+              <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
+                {artwork.category}
               </p>
 
               <FavoriteButton
@@ -323,12 +318,6 @@ export function ArtworkDetail({
                 {artwork.dimensions.replace(/voorwaarden in catalogus/gi, 'voorwaarden ter plaatse te lezen')}
               </dd>
             </div>
-            <div className="py-3.5 grid grid-cols-3 gap-4">
-              <dt className="text-[#5D6C7B] font-semibold">Zaal</dt>
-              <dd className="col-span-2 text-[#363E49]">
-                {artwork.galleryRoom}
-              </dd>
-            </div>
           </dl>
 
           {(artwork.medium.toLowerCase().includes('huiskamerconcert') ||
@@ -338,7 +327,7 @@ export function ArtworkDetail({
             </div>
           )}
 
-          {/* Stille Veiling Biedsectie */}
+          {/* Veiling Biedsectie */}
           <div className="bg-[#DEE9EC]/55 border border-[#3C7F90]/25 rounded-2xl p-6 space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -359,7 +348,7 @@ export function ArtworkDetail({
               <div className="text-right">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/90 border border-[#E5E5E5] text-xs font-bold text-[#363E49]">
                   <Gavel className="w-3.5 h-3.5 text-[#19706D]" aria-hidden="true" />
-                  <span>Stille veiling</span>
+                  <span>Veiling</span>
                 </span>
               </div>
             </div>
@@ -381,7 +370,7 @@ export function ArtworkDetail({
                     <p className="font-bold text-[#363E49]">
                       {artwork.status === 'sold'
                         ? 'Dit kunstwerk is toegewezen.'
-                        : 'De stille veiling is afgesloten.'}
+                        : 'De veiling is afgesloten.'}
                     </p>
                     <p className="text-xs text-[#5D6C7B] mt-1">
                       Het is niet meer mogelijk om nieuwe biedingen uit te brengen op dit werk.
@@ -525,7 +514,7 @@ export function ArtworkDetail({
             <div className="flex items-start justify-between gap-4 border-b border-[#E5E5E5] pb-4">
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
-                  Stille veiling · Bevestiging
+                  Veiling · Bevestiging
                 </p>
                 <h2
                   id="confirm-bid-title"
@@ -547,11 +536,11 @@ export function ArtworkDetail({
 
             <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2.5">
               <div className="flex items-baseline justify-between gap-3 text-xs text-[#5D6C7B]">
-                <span className="font-mono font-bold text-[#19706D]">
-                  {formatLotNumber(artwork.lotNumber)}
+                <span className="font-bold text-[#19706D] uppercase tracking-wider shrink-0">
+                  {artwork.category}
                 </span>
                 <span className="truncate font-semibold text-[#363E49]">
-                  {artwork.title || artwork.artist}
+                  {artwork.title ? `${artwork.title} — ${artwork.artist}` : artwork.artist}
                 </span>
               </div>
 
@@ -571,7 +560,7 @@ export function ArtworkDetail({
             </div>
 
             <p className="text-xs text-[#5D6C7B] leading-relaxed">
-              Controleer het bedrag goed. Zodra je bevestigt, wordt jouw bod definitief geregistreerd in de stille veiling.
+              Controleer het bedrag goed. Zodra je bevestigt, wordt jouw bod definitief geregistreerd in de veiling.
             </p>
 
             <div className="flex flex-col-reverse sm:flex-row gap-2.5 pt-1">

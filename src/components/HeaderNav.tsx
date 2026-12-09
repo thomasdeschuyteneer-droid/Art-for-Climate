@@ -60,7 +60,7 @@ export function HeaderNav({
           </span>
         </a>
 
-        {/* Zone 2: Rustige Nederlandstalige navigatie voor de stille veiling */}
+        {/* Zone 2: Rustige Nederlandstalige navigatie voor de veiling */}
         <nav
           aria-label="Hoofdnavigatie"
           className="hidden lg:flex items-center gap-6 text-[15px] font-semibold text-[#363E49]"

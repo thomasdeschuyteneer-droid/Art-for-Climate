@@ -80,10 +80,16 @@ VALUES (
   180,
   NULL,
   180,
-  'Welkom in M Leuven. Ontdek alle kunstwerken gemixed in Antichambre Deel 1 en 2, vul jouw naam in en breng rechtstreeks een bod uit in de stille veiling ten voordele van het Leuvens Klimaatfonds.',
+  'Welkom in M Leuven. Ontdek alle kunstwerken, vul jouw naam in en breng rechtstreeks een bod uit in de veiling ten voordele van het Leuvens Klimaatfonds.',
   'LEUVEN2030_catalogus_kunstveiling_v12.pdf'
 )
 ON CONFLICT (id) DO NOTHING;
+
+UPDATE public.auction_state
+SET announcement = 'Welkom in M Leuven. Ontdek alle kunstwerken, vul jouw naam in en breng rechtstreeks een bod uit in de veiling ten voordele van het Leuvens Klimaatfonds.',
+    updated_at = now()
+WHERE id = 'main'
+  AND (announcement ILIKE '%Antichambre%' OR announcement ILIKE '%stille veiling%');
 
 -- 3. Kunstwerken & loten
 CREATE TABLE IF NOT EXISTS public.artworks (
@@ -96,7 +102,7 @@ CREATE TABLE IF NOT EXISTS public.artworks (
   category TEXT NOT NULL DEFAULT 'Beeldende kunst',
   medium TEXT NOT NULL DEFAULT '',
   dimensions TEXT NOT NULL DEFAULT '',
-  gallery_room TEXT NOT NULL DEFAULT 'Antichambre Deel 1',
+  gallery_room TEXT NOT NULL DEFAULT 'M Leuven',
   plinth_code TEXT NOT NULL DEFAULT '',
   provenance TEXT NOT NULL DEFAULT '',
   climate_impact TEXT NOT NULL DEFAULT '',
@@ -114,7 +120,7 @@ CREATE TABLE IF NOT EXISTS public.artworks (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 4. Biedingen (zowel rechtstreeks door bezoekers in de stille veiling als via de Bieddesk)
+-- 4. Biedingen (zowel rechtstreeks door bezoekers in de veiling als via de Bieddesk)
 CREATE TABLE IF NOT EXISTS public.bids (
   id TEXT PRIMARY KEY,
   artwork_id TEXT NOT NULL REFERENCES public.artworks(id) ON DELETE CASCADE,
@@ -253,7 +259,7 @@ BEGIN
 
   SELECT * INTO v_state FROM public.auction_state WHERE id = 'main';
   IF v_state.auction_closed THEN
-    RAISE EXCEPTION 'De stille veiling is afgesloten.';
+    RAISE EXCEPTION 'De veiling is afgesloten.';
   END IF;
 
   SELECT * INTO v_lot FROM public.artworks WHERE id = p_artwork_id FOR UPDATE;
@@ -262,7 +268,7 @@ BEGIN
   END IF;
 
   IF v_lot.status <> 'live' THEN
-    RAISE EXCEPTION 'Biedingen zijn gesloten voor Lot %.', v_lot.lot_number;
+    RAISE EXCEPTION 'Biedingen zijn gesloten voor dit kunstwerk.';
   END IF;
 
   IF p_amount IS NULL OR p_amount <= v_lot.current_bid OR p_amount > 1000000 THEN
@@ -351,7 +357,7 @@ BEGIN
 END;
 $$;
 
--- 9b. Stille veiling: bieder inschrijven op naam zonder privégegevens publiek te lekken
+-- 9b. Veiling: bieder inschrijven op naam zonder privégegevens publiek te lekken
 DROP FUNCTION IF EXISTS public.register_silent_bidder(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.register_silent_bidder(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT);
 
@@ -491,7 +497,7 @@ BEGIN
 END;
 $$;
 
--- 9c. Stille veiling: controleer of persoon reeds ingeschreven is (op naam of e-mail)
+-- 9c. Veiling: controleer of persoon reeds ingeschreven is (op naam of e-mail)
 CREATE OR REPLACE FUNCTION public.check_bidder_exists(p_bidder_number TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -527,7 +533,7 @@ BEGIN
 END;
 $$;
 
--- 9d. Stille veiling: atomisch bod plaatsen door bezoeker of Bieddesk (op naam)
+-- 9d. Veiling: atomisch bod plaatsen door bezoeker of Bieddesk (op naam)
 CREATE OR REPLACE FUNCTION public.place_silent_bid(
   p_artwork_id TEXT,
   p_bidder_number TEXT,
@@ -563,7 +569,7 @@ BEGIN
 
   SELECT * INTO v_state FROM public.auction_state WHERE id = 'main';
   IF v_state.auction_closed THEN
-    RAISE EXCEPTION 'De stille veiling is afgesloten. Er kunnen geen biedingen meer geplaatst worden.';
+    RAISE EXCEPTION 'De veiling is afgesloten. Er kunnen geen biedingen meer geplaatst worden.';
   END IF;
 
   SELECT * INTO v_lot FROM public.artworks WHERE id = p_artwork_id FOR UPDATE;
@@ -572,7 +578,7 @@ BEGIN
   END IF;
 
   IF v_lot.status <> 'live' THEN
-    RAISE EXCEPTION 'Biedingen zijn gesloten voor Lot %.', v_lot.lot_number;
+    RAISE EXCEPTION 'Biedingen zijn gesloten voor dit kunstwerk.';
   END IF;
 
   IF p_amount IS NULL OR p_amount <= v_lot.current_bid OR p_amount > 1000000 THEN
@@ -704,7 +710,7 @@ BEGIN
 END;
 $$;
 
--- 10. Officiële 45 kunstwerken (gemixed over Antichambre Deel 1 & Antichambre Deel 2)
+-- 10. Officiële 45 kunstwerken in M Leuven
 INSERT INTO public.artworks (
   id, lot_number, title, artist, artist_location, year, category, medium,
   dimensions, gallery_room, plinth_code, provenance, climate_impact,

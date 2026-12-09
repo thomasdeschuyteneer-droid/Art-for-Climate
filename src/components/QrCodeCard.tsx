@@ -3,7 +3,6 @@ import QRCode from 'qrcode';
 import { Check, Copy, Download } from 'lucide-react';
 import type { Artwork } from '../types/auction';
 import { useAuction } from '../context/AuctionContext';
-import { formatLotNumber } from '../utils/format';
 
 interface QrCodeCardProps {
   artwork: Artwork;
@@ -96,7 +95,7 @@ export function QrCodeCard({ artwork, compact = false }: QrCodeCardProps) {
 
   const fallbackOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const effectiveOrigin = configuredOrigin || fallbackOrigin;
-  const lotPath = `/artwork/${encodeURIComponent(artwork.id)}?zaal=mleuven`;
+  const lotPath = `/artwork/${encodeURIComponent(artwork.id)}`;
   const lotUrl = effectiveOrigin ? `${effectiveOrigin}${lotPath}` : lotPath;
 
   let displayHost = '';
@@ -182,8 +181,8 @@ export function QrCodeCard({ artwork, compact = false }: QrCodeCardProps) {
     <div className="border border-[#E5E5E5] bg-white rounded-2xl p-5 print-break-inside-avoid">
       <div className="flex items-start justify-between gap-4 border-b border-[#E5E5E5] pb-3 mb-4">
         <div className="min-w-0">
-          <p className="font-mono text-xs uppercase tracking-widest text-[#19706D] font-bold tabular-nums">
-            {formatLotNumber(artwork.lotNumber)} · {artwork.galleryRoom}
+          <p className="text-xs uppercase tracking-widest text-[#19706D] font-bold">
+            {artwork.category}
           </p>
           <h4 className="font-display text-lg font-bold text-[#363E49] truncate mt-0.5">
             {artwork.title || artwork.artist}
@@ -222,7 +221,7 @@ export function QrCodeCard({ artwork, compact = false }: QrCodeCardProps) {
             Scan in M Leuven om dit kunstwerk te bekijken en te bewaren
           </p>
           <p className="font-mono text-[11px] text-[#5D6C7B] truncate mt-1" title={lotUrl}>
-            {displayHost || `Art for Climate · ${formatLotNumber(artwork.lotNumber)} · M Leuven`}
+            {displayHost || `Art for Climate · ${artwork.title || artwork.artist} · M Leuven`}
           </p>
 
           <div className="mt-4 flex flex-wrap items-center justify-center sm:justify-start gap-2 no-print">

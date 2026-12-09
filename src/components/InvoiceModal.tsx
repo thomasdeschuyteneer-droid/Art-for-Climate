@@ -9,7 +9,6 @@ import type {
 import {
   formatDateBelgian,
   formatEuroExact,
-  formatLotNumber,
   getVatModeDetails,
 } from '../utils/format';
 
@@ -220,7 +219,6 @@ export function InvoiceModal({
             <table className="w-full text-left border-collapse text-xs sm:text-sm">
               <thead>
                 <tr className="bg-[#F7F7F7] border-b border-[#E5E5E5] text-[11px] uppercase tracking-wider text-[#5D6C7B]">
-                  <th className="py-3 px-4 font-bold">Lot</th>
                   <th className="py-3 px-4 font-bold">Omschrijving</th>
                   <th className="py-3 px-4 font-bold text-right">Aantal</th>
                   <th className="py-3 px-4 font-bold text-right">Maatstaf</th>
@@ -234,9 +232,6 @@ export function InvoiceModal({
                   const lineTotal = lot.currentBid + lineVat;
                   return (
                     <tr key={lot.id}>
-                      <td className="py-3.5 px-4 font-mono font-bold text-[#19706D] tabular-nums whitespace-nowrap align-top">
-                        {formatLotNumber(lot.lotNumber)}
-                      </td>
                       <td className="py-3.5 px-4 align-top">
                         <p className="font-bold text-[#363E49]">{lot.title || lot.artist}</p>
                         <p className="text-xs text-[#5D6C7B] mt-0.5">

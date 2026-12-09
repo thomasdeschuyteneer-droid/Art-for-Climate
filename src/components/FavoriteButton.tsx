@@ -1,17 +1,15 @@
 import { Heart } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
-import { formatLotNumber } from '../utils/format';
 
 interface FavoriteButtonProps {
   artworkId: string;
-  lotNumber: number;
+  lotNumber?: number;
   variant?: 'icon' | 'button';
   className?: string;
 }
 
 export function FavoriteButton({
   artworkId,
-  lotNumber,
   variant = 'icon',
   className = '',
 }: FavoriteButtonProps) {
@@ -29,8 +27,8 @@ export function FavoriteButton({
         aria-pressed={saved}
         aria-label={
           saved
-            ? `${formatLotNumber(lotNumber)} verwijderen uit favorieten`
-            : `${formatLotNumber(lotNumber)} opslaan in favorieten`
+            ? 'Kunstwerk verwijderen uit favorieten'
+            : 'Kunstwerk opslaan in favorieten'
         }
         className={`min-h-[44px] px-4 py-2 rounded-[12px] text-xs font-bold inline-flex items-center gap-2 border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
           saved
@@ -57,8 +55,8 @@ export function FavoriteButton({
       aria-pressed={saved}
       aria-label={
         saved
-          ? `${formatLotNumber(lotNumber)} verwijderen uit favorieten`
-          : `${formatLotNumber(lotNumber)} opslaan in favorieten`
+          ? 'Kunstwerk verwijderen uit favorieten'
+          : 'Kunstwerk opslaan in favorieten'
       }
       title={saved ? 'Verwijder uit favorieten' : 'Bewaar bij favorieten'}
       className={`min-h-[36px] min-w-[36px] rounded-[10px] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${

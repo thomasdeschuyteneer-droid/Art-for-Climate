@@ -188,7 +188,7 @@ export function mapArtworkRow(row: ArtworkRow): Artwork {
     category: row.category ?? 'Beeldende kunst',
     medium: row.medium ?? '',
     dimensions: row.dimensions ?? '',
-    galleryRoom: row.gallery_room || 'Antichambre Deel 1',
+    galleryRoom: row.gallery_room || 'M Leuven',
     plinthCode: row.plinth_code ?? '',
     provenance: row.provenance ?? '',
     climateImpact: row.climate_impact ?? '',

@@ -1389,7 +1389,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
               .eq('id', 'main')
               .maybeSingle();
             if (stateRow?.auction_closed) {
-              throw new Error('De stille veiling is afgesloten.');
+              throw new Error('De veiling is afgesloten.');
             }
 
             const { data: lotRow, error: lotFetchErr } = await supabase
@@ -1402,7 +1402,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
             }
             const lot = mapArtworkRow(lotRow as ArtworkRow);
             if (lot.status !== 'live') {
-              throw new Error(`Biedingen zijn gesloten voor Lot ${lot.lotNumber}.`);
+              throw new Error('Biedingen zijn gesloten voor dit kunstwerk.');
             }
             if (!Number.isInteger(input.amount) || input.amount <= lot.currentBid || input.amount > 1_000_000) {
               throw new Error(
@@ -1526,13 +1526,13 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           throw new Error('Enkel een aangemelde beheerder kan via de Bieddesk bieden.');
         }
         if (snapshot.auctionState?.auctionClosed) {
-          throw new Error('De stille veiling is afgesloten.');
+          throw new Error('De veiling is afgesloten.');
         }
         const idx = snapshot.artworks.findIndex((a) => a.id === input.artworkId);
         if (idx === -1) throw new Error('Kunstwerk niet gevonden.');
         const artwork = snapshot.artworks[idx];
         if (artwork.status !== 'live') {
-          throw new Error(`Biedingen zijn gesloten voor Lot ${artwork.lotNumber}.`);
+          throw new Error('Biedingen zijn gesloten voor dit kunstwerk.');
         }
         if (!Number.isInteger(input.amount) || input.amount <= artwork.currentBid || input.amount > 1_000_000) {
           throw new Error(
@@ -1800,8 +1800,8 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           category: payload.category || 'Beeldende kunst',
           medium: payload.medium || 'Kunstwerk',
           dimensions: payload.dimensions || 'Zie catalogus',
-          gallery_room: payload.galleryRoom || 'Antichambre Deel 1',
-          plinth_code: payload.plinthCode || `Positie ${lotNumber}`,
+          gallery_room: payload.galleryRoom || 'M Leuven',
+          plinth_code: payload.plinthCode || '',
           provenance: payload.provenance || 'Leuven 2030 — Art for Climate.',
           climate_impact: payload.climateImpact || 'Ten voordele van het Leuvens Klimaatfonds.',
           description: payload.description || '',
@@ -1850,8 +1850,8 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           category: payload.category || 'Beeldende kunst',
           medium: payload.medium || 'Kunstwerk',
           dimensions: payload.dimensions || 'Zie catalogus',
-          galleryRoom: payload.galleryRoom || 'Antichambre Deel 1',
-          plinthCode: payload.plinthCode || `Positie ${lotNumber}`,
+          galleryRoom: payload.galleryRoom || 'M Leuven',
+          plinthCode: payload.plinthCode || '',
           provenance: payload.provenance || 'Leuven 2030 — Art for Climate.',
           climateImpact: payload.climateImpact || 'Ten voordele van het Leuvens Klimaatfonds.',
           description: payload.description || '',
@@ -2127,7 +2127,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
     async (input: { fileName: string; base64: string; replaceExisting?: boolean }) => {
       if (isSupabaseConfigured && supabase) {
         throw new Error(
-          'De 45 officiële cataloguswerken zijn reeds opgeslagen in Supabase. Gebruik "Kunstwerk toevoegen" om extra loten te beheren.'
+          'De 45 officiële cataloguswerken zijn reeds opgeslagen in Supabase. Gebruik "Kunstwerk toevoegen" om extra werken te beheren.'
         );
       }
       if (!backendAvailableRef.current) {

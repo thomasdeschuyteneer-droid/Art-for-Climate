@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
-import { formatEuro, formatLotNumber } from '../utils/format';
+import { formatEuro } from '../utils/format';
 import { ArtworkImageFrame } from './ArtworkImageFrame';
 import { FavoriteButton } from './FavoriteButton';
 import type { AppRoute } from './HeaderNav';
@@ -54,7 +54,7 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
                 </p>
 
                 <p className="mt-5 text-base sm:text-lg text-[#5D6C7B] max-w-2xl leading-relaxed">
-                  {artworks.length} kunstwerken ten voordele van het Leuvens Klimaatfonds. Tentoonstelling in Antichambre Deel 1 &amp; 2 met stille veiling: schrijf je eenmalig in en breng rechtstreeks een bod uit bij elk kunstwerk.
+                  {artworks.length} kunstwerken ten voordele van het Leuvens Klimaatfonds. Schrijf je eenmalig in en breng in de veiling rechtstreeks een bod uit bij elk kunstwerk.
                 </p>
               </div>
 
@@ -74,7 +74,7 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
               <div className="flex-1 min-h-[240px] lg:min-h-[280px] bg-[#F0F3E1] flex items-center justify-center overflow-hidden">
                 <img
                   src="/art-for-climate-banner.png"
-                  alt="Art for Climate — Leuven 2030 stille kunstveiling in M Leuven"
+                  alt="Art for Climate — Leuven 2030 kunstveiling in M Leuven"
                   className="w-full h-full object-cover"
                 />
               </div>
@@ -87,7 +87,7 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
                       </span>
                     )}
                     <span>
-                      {isClosed ? 'Stille veiling afgesloten' : 'Stille veiling geopend'}
+                      {isClosed ? 'Veiling afgesloten' : 'Veiling geopend'}
                     </span>
                   </p>
                   <p className="font-display text-base font-bold text-[#363E49] mt-0.5">
@@ -134,7 +134,7 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
                 Veilingvorm
               </p>
               <p className="font-display text-lg font-bold text-[#363E49] mt-1">
-                Stille veiling · 16 dec
+                Veiling · 16 dec
               </p>
             </div>
             <div className="py-5 pl-4 lg:pl-6">
@@ -198,8 +198,8 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
                 <div className="p-5 flex-1 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <p className="font-mono text-xs text-[#5D6C7B] tabular-nums">
-                        {formatLotNumber(artwork.lotNumber)} · {artwork.galleryRoom}
+                      <p className="text-xs font-bold uppercase tracking-wider text-[#19706D] truncate">
+                        {artwork.category}
                       </p>
                       <FavoriteButton artworkId={artwork.id} lotNumber={artwork.lotNumber} />
                     </div>

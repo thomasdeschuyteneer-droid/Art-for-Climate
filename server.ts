@@ -203,8 +203,8 @@ function createInitialSeed(): AuctionDB {
       category: item.category || 'Beeldende kunst',
       medium: item.medium || 'Kunstwerk uit de catalogus',
       dimensions: item.dimensions || 'Zie catalogus',
-      galleryRoom: item.galleryRoom || 'Antichambre Deel 1',
-      plinthCode: item.plinthCode || `Positie ${item.lotNumber}`,
+      galleryRoom: 'M Leuven',
+      plinthCode: '',
       provenance: 'Geschonken voor Leuven 2030 — Art for Climate in M Leuven.',
       climateImpact:
         'De opbrengst gaat naar het Leuvens Klimaatfonds om sociale organisaties te helpen hun gebouwen te isoleren en te verduurzamen.',
@@ -241,7 +241,7 @@ function createInitialSeed(): AuctionDB {
     lotTimerEndsAt: null,
     lotTimerRemainingSeconds: defaultDuration,
     announcement:
-      'Welkom in M Leuven. Ontdek alle kunstwerken gemixed in Antichambre Deel 1 en 2, schrijf je in met jouw naam en breng rechtstreeks een bod uit in de stille veiling ten voordele van het Leuvens Klimaatfonds.',
+      'Welkom in M Leuven. Ontdek alle kunstwerken, schrijf je in met jouw naam en breng rechtstreeks een bod uit in de veiling ten voordele van het Leuvens Klimaatfonds.',
     catalogPdfName: 'LEUVEN2030_catalogus_kunstveiling_v12.pdf',
     floorplanImageUrl: null,
     publicBaseUrl:
@@ -484,11 +484,8 @@ function getEffectiveRemainingSeconds(state: AuctionState): number {
   return Math.max(0, diff);
 }
 
-function assignRoomForLot(lotNumber: number, _medium: string): { galleryRoom: string; plinthCode: string } {
-  if (lotNumber % 2 === 0) {
-    return { galleryRoom: 'Antichambre Deel 1', plinthCode: `Antichambre 1 · Positie ${lotNumber}` };
-  }
-  return { galleryRoom: 'Antichambre Deel 2', plinthCode: `Antichambre 2 · Positie ${lotNumber}` };
+function assignRoomForLot(_lotNumber: number, _medium: string): { galleryRoom: string; plinthCode: string } {
+  return { galleryRoom: 'M Leuven', plinthCode: '' };
 }
 
 function parseCatalogPagesToLots(pages: string[]): Array<Partial<Artwork>> {
@@ -544,7 +541,7 @@ function parseCatalogPagesToLots(pages: string[]): Array<Partial<Artwork>> {
 
     parsedLots.push({
       lotNumber,
-      title: title || `Lot ${lotNumber}`,
+      title: title || '',
       artist: artist || 'Deelnemende kunstenaar',
       medium,
       dimensions,
@@ -972,7 +969,7 @@ async function startServer(): Promise<void> {
 
     if (db.auctionState.auctionClosed) {
       res.status(409).json({
-        error: 'De stille veiling is afgesloten. Er kunnen geen nieuwe biedingen meer worden uitgebracht.',
+        error: 'De veiling is afgesloten. Er kunnen geen nieuwe biedingen meer worden uitgebracht.',
       });
       return;
     }
@@ -985,7 +982,7 @@ async function startServer(): Promise<void> {
 
     if (artwork.status !== 'live') {
       res.status(409).json({
-        error: `Biedingen zijn momenteel gesloten voor Lot ${artwork.lotNumber}.`,
+        error: 'Biedingen zijn momenteel gesloten voor dit kunstwerk.',
       });
       return;
     }
@@ -1145,8 +1142,8 @@ async function startServer(): Promise<void> {
       category: (typeof req.body?.category === 'string' ? req.body.category.trim() : 'Beeldende kunst').slice(0, 60),
       medium: (typeof req.body?.medium === 'string' ? req.body.medium.trim() : 'Kunstwerk uit de catalogus').slice(0, 160),
       dimensions: (typeof req.body?.dimensions === 'string' ? req.body.dimensions.trim() : 'Zie catalogus').slice(0, 80),
-      galleryRoom: (typeof req.body?.galleryRoom === 'string' ? req.body.galleryRoom.trim() : 'Antichambre Deel 1').slice(0, 60),
-      plinthCode: (typeof req.body?.plinthCode === 'string' ? req.body.plinthCode.trim() : `Positie ${lotNumber}`).slice(0, 60),
+      galleryRoom: (typeof req.body?.galleryRoom === 'string' ? req.body.galleryRoom.trim() : 'M Leuven').slice(0, 60),
+      plinthCode: (typeof req.body?.plinthCode === 'string' ? req.body.plinthCode.trim() : '').slice(0, 60),
       provenance: (typeof req.body?.provenance === 'string' ? req.body.provenance.trim() : 'Geschonken voor Leuven 2030 — Art for Climate in M Leuven.').slice(0, 200),
       climateImpact: (typeof req.body?.climateImpact === 'string' ? req.body.climateImpact.trim() : '100% ten voordele van het Leuvens Klimaatfonds.').slice(0, 240),
       description: (typeof req.body?.description === 'string' ? req.body.description.trim() : 'Kunstwerk uit de Art for Climate-catalogus van Leuven 2030.').slice(0, 600),
@@ -1313,8 +1310,8 @@ async function startServer(): Promise<void> {
           category: seedMatch?.category || 'Beeldende kunst',
           medium: item.medium || 'Kunstwerk uit de catalogus',
           dimensions: item.dimensions || 'Zie catalogus',
-          galleryRoom: item.galleryRoom || 'Antichambre Deel 1',
-          plinthCode: item.plinthCode || `Positie ${lotNumber}`,
+          galleryRoom: 'M Leuven',
+          plinthCode: '',
           provenance: `Geïmporteerd uit ${fileName} voor Leuven 2030.`,
           climateImpact: '100% van de opbrengst ondersteunt het Leuvens Klimaatfonds.',
           description: item.description || 'Werk uit de officiële Art for Climate-catalogus.',

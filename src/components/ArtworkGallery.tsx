@@ -1,11 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Heart, LayoutGrid, Search, Table2 } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
-import {
-  M_LEUVEN_ROOMS,
-  formatEuro,
-  formatLotNumber,
-} from '../utils/format';
+import { formatEuro } from '../utils/format';
 import { ArtworkImageFrame } from './ArtworkImageFrame';
 import { FavoriteButton } from './FavoriteButton';
 import type { AppRoute } from './HeaderNav';
@@ -17,7 +13,6 @@ interface ArtworkGalleryProps {
 export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
   const { artworks, favoriteIds, currentBidderName, loading, error } = useAuction();
   const [categoryFilter, setCategoryFilter] = useState<string>('Alle werken');
-  const [roomFilter, setRoomFilter] = useState<string>('Alle zalen');
   const [onlyFavorites, setOnlyFavorites] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
@@ -40,17 +35,15 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
     return artworks.filter((lot) => {
       if (onlyFavorites && !favoriteIds.includes(lot.id)) return false;
       if (categoryFilter !== 'Alle werken' && lot.category !== categoryFilter) return false;
-      if (roomFilter !== 'Alle zalen' && lot.galleryRoom !== roomFilter) return false;
       if (!q) return true;
       return (
         lot.title.toLowerCase().includes(q) ||
         lot.artist.toLowerCase().includes(q) ||
         lot.medium.toLowerCase().includes(q) ||
-        lot.galleryRoom.toLowerCase().includes(q) ||
-        String(lot.lotNumber).includes(q)
+        lot.category.toLowerCase().includes(q)
       );
     });
-  }, [artworks, categoryFilter, favoriteIds, onlyFavorites, roomFilter, searchQuery]);
+  }, [artworks, categoryFilter, favoriteIds, onlyFavorites, searchQuery]);
 
   if (loading && artworks.length === 0) {
     return (
@@ -69,7 +62,7 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-[#E5E5E5]">
         <div>
           <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
-            Leuven 2030 · Stille veiling
+            Leuven 2030 · Veiling
           </p>
           <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#19706D] mt-1">
             Kunstwerken ({artworks.length})
@@ -86,7 +79,7 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Zoek kunstenaar, titel of lot..."
+              placeholder="Zoek kunstenaar of titel..."
               aria-label="Zoek in kunstwerken"
               className="w-full min-h-[42px] pl-10 pr-4 py-2 text-sm rounded-[12px] border border-[#E5E5E5] bg-white text-[#363E49] focus:outline-none focus:border-[#19706D]"
             />
@@ -127,7 +120,7 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
         </div>
       </div>
 
-      {/* Filters op categorie, favorieten (enkel hartje) & zaal */}
+      {/* Filters op categorie & favorieten (enkel hartje) */}
       <div className="mt-5 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter op categorie">
           {categories.map((cat) => (
@@ -146,7 +139,7 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter op zaal en favorieten">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter op favorieten">
           <button
             type="button"
             onClick={() => setOnlyFavorites((v) => !v)}
@@ -170,20 +163,6 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
               aria-hidden="true"
             />
           </button>
-          {(['Alle zalen', ...M_LEUVEN_ROOMS] as const).map((room) => (
-            <button
-              key={room}
-              type="button"
-              onClick={() => setRoomFilter(room)}
-              className={`min-h-[38px] px-3.5 py-1.5 rounded-[10px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                roomFilter === room
-                  ? 'bg-[#3C7F90] text-white'
-                  : 'bg-white border border-[#E5E5E5] text-[#5D6C7B] hover:text-[#363E49]'
-              }`}
-            >
-              {room}
-            </button>
-          ))}
         </div>
       </div>
 
@@ -203,7 +182,6 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
               type="button"
               onClick={() => {
                 setCategoryFilter('Alle werken');
-                setRoomFilter('Alle zalen');
                 setOnlyFavorites(false);
                 setSearchQuery('');
               }}
@@ -219,9 +197,8 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[11px] font-bold uppercase tracking-wider text-[#5D6C7B]">
-                  <th className="py-3.5 px-4">Lot</th>
                   <th className="py-3.5 px-4">Kunstwerk</th>
-                  <th className="py-3.5 px-4 hidden md:table-cell">Zaal</th>
+                  <th className="py-3.5 px-4 hidden md:table-cell">Categorie</th>
                   <th className="py-3.5 px-4 text-right">Startprijs</th>
                   <th className="py-3.5 px-4 text-right">Huidig bod</th>
                   <th className="py-3.5 px-4 text-center w-14">
@@ -244,9 +221,6 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
                       onClick={() => onNavigate({ view: 'artwork', artworkId: artwork.id })}
                       className="hover:bg-[#F7F7F7]/80 transition-colors cursor-pointer"
                     >
-                      <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#19706D] tabular-nums whitespace-nowrap">
-                        {formatLotNumber(artwork.lotNumber)}
-                      </td>
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3 min-w-0">
                           <ArtworkImageFrame
@@ -266,7 +240,7 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
                         </div>
                       </td>
                       <td className="py-3.5 px-4 text-xs text-[#5D6C7B] whitespace-nowrap hidden md:table-cell">
-                        {artwork.galleryRoom}
+                        {artwork.category}
                       </td>
                       <td className="py-3.5 px-4 text-right font-mono text-xs text-[#5D6C7B] tabular-nums whitespace-nowrap">
                         {formatEuro(artwork.startingBid)}
@@ -330,13 +304,9 @@ export function ArtworkGallery({ onNavigate }: ArtworkGalleryProps) {
                 <div className="p-5 flex-1 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2 text-[#5D6C7B] font-mono tabular-nums min-w-0">
-                        <span className="font-bold text-[#19706D] shrink-0">
-                          {formatLotNumber(artwork.lotNumber)}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="truncate">{artwork.galleryRoom}</span>
-                      </div>
+                      <span className="font-bold uppercase tracking-wider text-[#19706D] truncate">
+                        {artwork.category}
+                      </span>
                       <FavoriteButton artworkId={artwork.id} lotNumber={artwork.lotNumber} />
                     </div>
 

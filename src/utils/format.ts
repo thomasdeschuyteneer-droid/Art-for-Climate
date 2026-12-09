@@ -14,10 +14,6 @@ export function formatEuroExact(amount: number): string {
   })}`;
 }
 
-export function formatLotNumber(lotNumber: number): string {
-  return `Lot ${String(lotNumber).padStart(2, '0')}`;
-}
-
 export function normalizePersonName(raw: string): string | null {
   const cleaned = raw.trim().replace(/\s+/g, ' ');
   if (cleaned.length < 2 || cleaned.length > 80) return null;
@@ -108,7 +104,7 @@ export function formatRelativeTime(iso: string): string {
 export function getStatusLabel(status: LotStatus): string {
   switch (status) {
     case 'live':
-      return 'In zaalveiling';
+      return 'Open voor biedingen';
     case 'upcoming':
       return 'Binnenkort';
     case 'sold':
@@ -172,8 +168,3 @@ export function getSuggestedMinimumBid(
   if (currentBid < 2500) return currentBid + 100;
   return currentBid + 200;
 }
-
-export const M_LEUVEN_ROOMS = [
-  'Antichambre Deel 1',
-  'Antichambre Deel 2',
-] as const;

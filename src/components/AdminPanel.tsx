@@ -30,9 +30,7 @@ import type {
   LotStatus,
 } from '../types/auction';
 import {
-  M_LEUVEN_ROOMS,
   formatEuro,
-  formatLotNumber,
   formatTimeShort,
   getStatusLabel,
   getSuggestedMinimumBid,
@@ -65,8 +63,8 @@ const EMPTY_FORM = {
   category: 'Schilderkunst',
   medium: '',
   dimensions: '',
-  galleryRoom: 'Antichambre Deel 1',
-  plinthCode: 'Positie 01',
+  galleryRoom: 'M Leuven',
+  plinthCode: '',
   provenance: 'Geschonken voor Leuven 2030 — Art for Climate in M Leuven.',
   climateImpact: '100% van de opbrengst gaat naar het Leuvens Klimaatfonds.',
   description: '',
@@ -243,7 +241,7 @@ export function AdminPanel() {
         profile?.vatNumber || '',
         profile?.email || '',
         profile?.city || '',
-        ...bidderBids.map((b) => `${formatLotNumber(b.lotNumber)} ${b.artworkTitle}`),
+        ...bidderBids.map((b) => b.artworkTitle),
       ]
         .join(' ')
         .toLowerCase();
@@ -265,7 +263,6 @@ export function AdminPanel() {
         ? billingByBidderNumber.get(lot.highestBidderNumber)
         : undefined;
       const haystack = [
-        formatLotNumber(lot.lotNumber),
         lot.title,
         lot.artist,
         lot.highestBidderNumber || '',
@@ -305,7 +302,6 @@ export function AdminPanel() {
         ? billingByBidderNumber.get(lot.highestBidderNumber)
         : undefined;
       return (
-        formatLotNumber(lot.lotNumber).toLowerCase().includes(q) ||
         lot.title.toLowerCase().includes(q) ||
         lot.artist.toLowerCase().includes(q) ||
         (lot.highestBidderNumber || '').toLowerCase().includes(q) ||
@@ -351,7 +347,7 @@ export function AdminPanel() {
 
     const numericAmount = amountOverride ?? Number(deskBidAmount);
     if (!Number.isFinite(numericAmount) || numericAmount < deskMinBid) {
-      setMessage(`Het minimumbod voor ${formatLotNumber(deskLot.lotNumber)} bedraagt ${formatEuro(deskMinBid)}.`);
+      setMessage(`Het minimumbod voor ${deskLot.title || deskLot.artist} bedraagt ${formatEuro(deskMinBid)}.`);
       return;
     }
 
@@ -379,7 +375,7 @@ export function AdminPanel() {
 
       setDeskBidderEmail('');
       setMessage(
-        `Bod van ${formatEuro(numericAmount)} geregistreerd voor ${formatLotNumber(deskLot.lotNumber)} op naam van ${canonicalBidder} via de Bieddesk.`
+        `Bod van ${formatEuro(numericAmount)} geregistreerd voor ${deskLot.title || deskLot.artist} op naam van ${canonicalBidder} via de Bieddesk.`
       );
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Bod via Bieddesk registreren mislukt.');
@@ -395,7 +391,7 @@ export function AdminPanel() {
     try {
       const updated = await undoLastBid(deskLot.id);
       setMessage(
-        `Laatste bod op ${formatLotNumber(deskLot.lotNumber)} ongedaan gemaakt.${
+        `Laatste bod op ${deskLot.title || deskLot.artist} ongedaan gemaakt.${
           updated.currentBid > 0
             ? ` Huidig bod opnieuw ${formatEuro(updated.currentBid)} (${updated.highestBidderNumber}).`
             : ' Kunstwerk staat terug op de startprijs.'
@@ -436,8 +432,8 @@ export function AdminPanel() {
       });
       setMessage(
         nextClosed
-          ? 'Stille veiling afgesloten. Bezoekers kunnen nu geen nieuwe biedingen meer uitbrengen.'
-          : 'Stille veiling opnieuw geopend voor biedingen van bezoekers.'
+          ? 'Veiling afgesloten. Bezoekers kunnen nu geen nieuwe biedingen meer uitbrengen.'
+          : 'Veiling opnieuw geopend voor biedingen van bezoekers.'
       );
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Status wijzigen mislukt.');
@@ -462,8 +458,8 @@ export function AdminPanel() {
       category: lot.category,
       medium: lot.medium,
       dimensions: lot.dimensions,
-      galleryRoom: lot.galleryRoom || 'Antichambre Deel 1',
-      plinthCode: lot.plinthCode || 'Positie 01',
+      galleryRoom: lot.galleryRoom || 'M Leuven',
+      plinthCode: lot.plinthCode || '',
       provenance: lot.provenance,
       climateImpact: lot.climateImpact,
       description: lot.description,
@@ -489,10 +485,10 @@ export function AdminPanel() {
       };
       if (editingLot) {
         await updateArtwork(editingLot.id, payload);
-        setMessage(`${formatLotNumber(editingLot.lotNumber)} — ${formState.title || formState.artist} bijgewerkt.`);
+        setMessage(`${formState.title || formState.artist} bijgewerkt.`);
       } else {
         const created = await createArtwork(payload);
-        setMessage(`${formatLotNumber(created.lotNumber)} — ${created.title || created.artist} toegevoegd aan de catalogus.`);
+        setMessage(`${created.title || created.artist} toegevoegd aan de catalogus.`);
       }
       setFormOpen(false);
     } catch (err) {
@@ -506,7 +502,7 @@ export function AdminPanel() {
     setMessage(null);
     try {
       await deleteArtwork(lot.id);
-      setMessage(`${formatLotNumber(lot.lotNumber)} (${lot.title || lot.artist}) verwijderd.`);
+      setMessage(`${lot.title || lot.artist} verwijderd.`);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Verwijderen mislukt.');
     }
@@ -551,12 +547,11 @@ export function AdminPanel() {
 
   const handleExportExcel = () => {
     const artworkRows = artworks.map((lot) => ({
-      Lotnummer: formatLotNumber(lot.lotNumber),
       Titel: lot.title,
       Kunstenaar: lot.artist,
+      Categorie: lot.category,
       Techniek: lot.medium,
       Afmetingen: lot.dimensions,
-      'Zaal': lot.galleryRoom,
       'Startbod (EUR)': lot.startingBid,
       'Hoogste bod (EUR)': lot.currentBid > 0 ? lot.currentBid : 0,
       'Hoogste bieder': lot.highestBidderNumber ?? '—',
@@ -566,7 +561,6 @@ export function AdminPanel() {
 
     const bidRows = bids.map((b) => ({
       Tijdstip: formatTimeShort(b.createdAt),
-      Lot: formatLotNumber(b.lotNumber),
       Kunstwerk: b.artworkTitle,
       'Naam bieder': b.bidderNumber,
       'Bedrag (EUR)': b.amount,
@@ -587,7 +581,7 @@ export function AdminPanel() {
         Postcode: profile?.postalCode || '—',
         Gemeente: profile?.city || '—',
         Land: profile?.country || 'België',
-        'Toegewezen loten': won.map((l) => formatLotNumber(l.lotNumber)).join(', ') || '—',
+        'Toegewezen werken': won.map((l) => l.title || l.artist).join(', ') || '—',
         'Te factureren totaal (EUR)': total,
       };
     });
@@ -597,7 +591,6 @@ export function AdminPanel() {
         ? billingByBidderNumber.get(lot.highestBidderNumber)
         : undefined;
       return {
-        Lotnummer: formatLotNumber(lot.lotNumber),
         Kunstwerk: lot.title || lot.artist,
         Kunstenaar: lot.artist,
         Status: lot.status === 'sold' ? 'Verkocht / Toegewezen' : 'Huidig hoogste bod',
@@ -759,14 +752,14 @@ export function AdminPanel() {
           </div>
         )}
 
-        {/* TAB 0: BIEDDESK STILLE VEILING */}
+        {/* TAB 0: BIEDDESK VEILING */}
         {activeTab === 'biddesk' && (
           <div className="space-y-8">
-            {/* 4 Live KPI's Stille Veiling */}
+            {/* 4 Live KPI's Veiling */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="border border-[#E5E5E5] bg-white rounded-2xl p-5">
                 <p className="text-[11px] font-bold uppercase tracking-widest text-[#5D6C7B]">
-                  Status stille veiling
+                  Status veiling
                 </p>
                 <p
                   className={`font-display text-2xl font-bold mt-1 ${
@@ -776,7 +769,7 @@ export function AdminPanel() {
                   {auctionState?.auctionClosed ? 'Afgesloten' : 'Geopend'}
                 </p>
                 <p className="text-xs text-[#5D6C7B] mt-1">
-                  {artworks.filter((a) => a.status === 'live').length} open loten
+                  {artworks.filter((a) => a.status === 'live').length} open werken
                 </p>
               </div>
               <div className="border border-[#E5E5E5] bg-white rounded-2xl p-5">
@@ -816,7 +809,7 @@ export function AdminPanel() {
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-widest text-[#19706D]">
-                    Regie stille veiling
+                    Regie veiling
                   </p>
                   <h2 className="font-display text-xl font-bold text-[#363E49] mt-0.5">
                     Biedingen openen, afsluiten &amp; toewijzen
@@ -837,12 +830,12 @@ export function AdminPanel() {
                     {auctionState?.auctionClosed ? (
                       <>
                         <Unlock className="w-4 h-4" aria-hidden="true" />
-                        <span>Stille veiling openen</span>
+                        <span>Veiling openen</span>
                       </>
                     ) : (
                       <>
                         <Lock className="w-4 h-4" aria-hidden="true" />
-                        <span>Stille veiling afsluiten</span>
+                        <span>Veiling afsluiten</span>
                       </>
                     )}
                   </button>
@@ -883,7 +876,7 @@ export function AdminPanel() {
                   type="text"
                   value={announcementDraft}
                   onChange={(e) => setAnnouncementDraft(e.target.value)}
-                  placeholder="bv. Stille veiling geopend tot 19:30 in M Leuven"
+                  placeholder="bv. Veiling geopend tot 19:30 in M Leuven"
                   className="flex-1 min-h-[40px] px-3.5 py-2 rounded-[10px] border border-[#E5E5E5] text-sm text-[#363E49] focus:outline-none focus:border-[#19706D]"
                 />
                 <button
@@ -922,7 +915,7 @@ export function AdminPanel() {
                   >
                     {artworks.map((lot) => (
                       <option key={lot.id} value={lot.id}>
-                        {formatLotNumber(lot.lotNumber)} · {lot.title || lot.artist} (
+                        {lot.title ? `${lot.title} — ${lot.artist}` : lot.artist} (
                         {lot.currentBid > 0
                           ? `Bod ${formatEuro(lot.currentBid)}`
                           : `Start ${formatEuro(lot.startingBid)}`}
@@ -941,8 +934,8 @@ export function AdminPanel() {
                         className="w-16 h-16 rounded-lg border border-[#E5E5E5] shrink-0 bg-white"
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="font-mono text-xs font-bold text-[#19706D] tabular-nums">
-                          {formatLotNumber(deskLot.lotNumber)} · {deskLot.galleryRoom}
+                        <p className="text-xs font-bold uppercase tracking-wider text-[#19706D]">
+                          {deskLot.category}
                         </p>
                         <p className="font-display text-base font-bold text-[#363E49] truncate">
                           {deskLot.title || deskLot.artist}
@@ -962,9 +955,9 @@ export function AdminPanel() {
                       </div>
                     </div>
 
-                    {/* Snelle lotstatus */}
+                    {/* Snelle status */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[#5D6C7B]">Lotstatus:</span>
+                      <span className="text-xs font-bold text-[#5D6C7B]">Status:</span>
                       <div className="inline-flex rounded-[10px] border border-[#E5E5E5] bg-[#F7F7F7] p-1 gap-1">
                         {(
                           [
@@ -1154,7 +1147,7 @@ export function AdminPanel() {
                       type="search"
                       value={deskSearch}
                       onChange={(e) => setDeskSearch(e.target.value)}
-                      placeholder="Zoek lot, werk of bieder..."
+                      placeholder="Zoek kunstwerk, kunstenaar of bieder..."
                       className="w-full min-h-[38px] pl-9 pr-3 py-1.5 rounded-[10px] border border-[#E5E5E5] text-xs text-[#363E49] focus:outline-none focus:border-[#19706D]"
                     />
                   </div>
@@ -1188,7 +1181,6 @@ export function AdminPanel() {
                   <table className="w-full text-left border-collapse text-sm">
                     <thead className="sticky top-0 bg-[#F7F7F7] border-b border-[#E5E5E5] text-[11px] uppercase tracking-wider text-[#5D6C7B]">
                       <tr>
-                        <th className="py-3 px-4 font-bold">Lot</th>
                         <th className="py-3 px-4 font-bold">Kunstwerk</th>
                         <th className="py-3 px-4 font-bold text-right">Start</th>
                         <th className="py-3 px-4 font-bold text-right">Huidig bod</th>
@@ -1215,9 +1207,6 @@ export function AdminPanel() {
                                   : 'hover:bg-[#F7F7F7]'
                             }`}
                           >
-                            <td className="py-3 px-4 font-mono text-xs font-bold text-[#19706D] tabular-nums whitespace-nowrap">
-                              {formatLotNumber(lot.lotNumber)}
-                            </td>
                             <td className="py-3 px-4 min-w-[170px]">
                               <p className="font-bold text-[#363E49] truncate max-w-[200px]">
                                 {lot.title || lot.artist}
@@ -1266,7 +1255,7 @@ export function AdminPanel() {
                               onClick={(e) => e.stopPropagation()}
                             >
                               <select
-                                aria-label={`Status voor ${formatLotNumber(lot.lotNumber)}`}
+                                aria-label={`Status voor ${lot.title || lot.artist}`}
                                 value={lot.status}
                                 onChange={(e) =>
                                   void updateArtwork(lot.id, {
@@ -1400,7 +1389,7 @@ export function AdminPanel() {
                             {bid.bidderNumber}
                           </p>
                           <p className="text-[#5D6C7B] truncate">
-                            {formatLotNumber(bid.lotNumber)} · {bid.artworkTitle}
+                            {bid.artworkTitle}
                           </p>
                         </div>
                         <div className="text-right shrink-0">
@@ -1670,9 +1659,6 @@ export function AdminPanel() {
                                       }`}
                                     >
                                       <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-                                        <span className="font-mono text-xs font-bold text-[#19706D] tabular-nums shrink-0">
-                                          {formatLotNumber(bid.lotNumber)}
-                                        </span>
                                         <span className="font-bold text-[#363E49] truncate">
                                           {bid.artworkTitle || lot?.artist || ''}
                                         </span>
@@ -1752,7 +1738,7 @@ export function AdminPanel() {
                   <table className="w-full text-left border-collapse text-sm">
                     <thead>
                       <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-xs uppercase tracking-wider text-[#5D6C7B]">
-                        <th className="py-3.5 px-4 font-bold">Lot &amp; Kunstwerk</th>
+                        <th className="py-3.5 px-4 font-bold">Kunstwerk</th>
                         <th className="py-3.5 px-4 font-bold">Status</th>
                         <th className="py-3.5 px-4 font-bold">Koper</th>
                         <th className="py-3.5 px-4 font-bold">Naam, Bedrijf &amp; BTW-nummer</th>
@@ -1788,9 +1774,6 @@ export function AdminPanel() {
                                   className="w-14 h-14 shrink-0 rounded-lg border border-[#E5E5E5]"
                                 />
                                 <div className="min-w-0">
-                                  <p className="font-mono text-xs font-bold text-[#19706D] tabular-nums">
-                                    {formatLotNumber(lot.lotNumber)}
-                                  </p>
                                   <p className="font-bold text-[#363E49] truncate max-w-[230px]">
                                     {lot.title || lot.artist}
                                   </p>
@@ -1887,9 +1870,8 @@ export function AdminPanel() {
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-xs uppercase tracking-wider text-[#5D6C7B]">
-                  <th className="py-3 px-4 font-bold">Lot</th>
                   <th className="py-3 px-4 font-bold">Kunstwerk</th>
-                  <th className="py-3 px-4 font-bold">Zaal</th>
+                  <th className="py-3 px-4 font-bold">Categorie</th>
                   <th className="py-3 px-4 font-bold">Startbod</th>
                   <th className="py-3 px-4 font-bold">Hoogste bod</th>
                   <th className="py-3 px-4 font-bold">Bieder</th>
@@ -1900,9 +1882,6 @@ export function AdminPanel() {
               <tbody className="divide-y divide-[#E5E5E5]">
                 {artworks.map((lot) => (
                   <tr key={lot.id} className="hover:bg-[#F7F7F7]">
-                    <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#19706D] tabular-nums whitespace-nowrap">
-                      {formatLotNumber(lot.lotNumber)}
-                    </td>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3">
                         <ArtworkImageFrame
@@ -1923,7 +1902,7 @@ export function AdminPanel() {
                       </div>
                     </td>
                     <td className="py-3.5 px-4 text-xs text-[#5D6C7B] whitespace-nowrap">
-                      {lot.galleryRoom}
+                      {lot.category}
                     </td>
                     <td className="py-3.5 px-4 font-mono text-xs text-[#5D6C7B] tabular-nums whitespace-nowrap">
                       {formatEuro(lot.startingBid)}
@@ -1942,7 +1921,7 @@ export function AdminPanel() {
                         <button
                           type="button"
                           onClick={() => openEditModal(lot)}
-                          aria-label={`Bewerk Lot ${lot.lotNumber}`}
+                          aria-label={`Bewerk ${lot.title || lot.artist}`}
                           className="min-h-[36px] min-w-[36px] rounded-[8px] inline-flex items-center justify-center border border-[#E5E5E5] text-[#363E49] hover:border-[#19706D] cursor-pointer"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
@@ -1950,7 +1929,7 @@ export function AdminPanel() {
                         <button
                           type="button"
                           onClick={() => void handleDeleteLot(lot)}
-                          aria-label={`Verwijder Lot ${lot.lotNumber}`}
+                          aria-label={`Verwijder ${lot.title || lot.artist}`}
                           className="min-h-[36px] min-w-[36px] rounded-[8px] inline-flex items-center justify-center border border-[#E5E5E5] text-[#923636] hover:border-[#923636] cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -2000,7 +1979,7 @@ export function AdminPanel() {
                         <th className="py-3 px-4 font-bold">Bedrijf / Contactpersoon</th>
                         <th className="py-3 px-4 font-bold">BTW-nummer</th>
                         <th className="py-3 px-4 font-bold">Factuuradres</th>
-                        <th className="py-3 px-4 font-bold">Gewonnen loten</th>
+                        <th className="py-3 px-4 font-bold">Gewonnen werken</th>
                         <th className="py-3 px-4 font-bold">Totaal</th>
                         <th className="py-3 px-4 font-bold text-right">Factuur</th>
                       </tr>
@@ -2054,9 +2033,9 @@ export function AdminPanel() {
                                 'Nog aan te vullen'
                               )}
                             </td>
-                            <td className="py-3.5 px-4 font-mono text-xs text-[#19706D] tabular-nums">
+                            <td className="py-3.5 px-4 text-xs font-medium text-[#19706D]">
                               {wonLots.length > 0
-                                ? wonLots.map((l) => formatLotNumber(l.lotNumber)).join(', ')
+                                ? wonLots.map((l) => l.title || l.artist).join(', ')
                                 : '—'}
                             </td>
                             <td className="py-3.5 px-4 font-mono font-bold text-[#363E49] tabular-nums whitespace-nowrap">
@@ -2214,7 +2193,7 @@ export function AdminPanel() {
                   LEUVEN2030_catalogus_kunstveiling_v12.pdf
                 </h2>
                 <p className="text-sm text-[#5D6C7B] mt-2 leading-relaxed">
-                  De bijgewerkte officiële catalogus v12 van Leuven 2030 is reeds ingeladen met alle 45 loten (Lot 10 t/m 54) en afbeeldingen. Via onderstaande upload kan je steeds een nieuwere PDF inlezen.
+                  De bijgewerkte officiële catalogus v12 van Leuven 2030 is reeds ingeladen met alle 45 kunstwerken en afbeeldingen. Via onderstaande upload kan je steeds een nieuwere PDF inlezen.
                 </p>
               </div>
 
@@ -2387,9 +2366,8 @@ export function AdminPanel() {
                   {bids.map((bid) => (
                     <div key={bid.id} className="p-4 flex items-center justify-between gap-4 text-sm">
                       <div className="min-w-0">
-                        <p className="font-mono text-xs text-[#5D6C7B] tabular-nums">
-                          {formatLotNumber(bid.lotNumber)} ·{' '}
-                          <span className="font-sans font-bold text-[#1E5941]">{bid.bidderNumber}</span>
+                        <p className="text-xs font-bold text-[#1E5941]">
+                          {bid.bidderNumber}
                         </p>
                         <p className="font-bold text-[#363E49] truncate">{bid.artworkTitle}</p>
                       </div>
@@ -2421,9 +2399,7 @@ export function AdminPanel() {
           <div className="w-full sm:max-w-2xl bg-white border border-[#E5E5E5] rounded-t-2xl sm:rounded-2xl p-6 max-h-[90vh] overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-4">
               <h2 className="font-display text-2xl font-bold text-[#19706D]">
-                {editingLot
-                  ? `Bewerk ${formatLotNumber(editingLot.lotNumber)}`
-                  : 'Nieuw kunstwerk toevoegen'}
+                {editingLot ? 'Kunstwerk bewerken' : 'Nieuw kunstwerk toevoegen'}
               </h2>
               <button
                 type="button"
@@ -2506,25 +2482,7 @@ export function AdminPanel() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-[#363E49] mb-1">
-                    Zaal
-                  </label>
-                  <select
-                    value={formState.galleryRoom}
-                    onChange={(e) =>
-                      setFormState({ ...formState, galleryRoom: e.target.value })
-                    }
-                    className="w-full min-h-[42px] px-3 py-2 rounded-[10px] text-sm border border-[#E5E5E5] bg-white"
-                  >
-                    {M_LEUVEN_ROOMS.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-[#363E49] mb-1">
                     Startbod (€)
@@ -2583,7 +2541,7 @@ export function AdminPanel() {
                   disabled={submitting}
                   className="min-h-[44px] px-6 py-2 rounded-[10px] bg-[#3C7F90] hover:bg-[#19706D] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                 >
-                  {submitting ? 'Opslaan...' : editingLot ? 'Wijzigingen bewaren' : 'Lot toevoegen'}
+                  {submitting ? 'Opslaan...' : editingLot ? 'Wijzigingen bewaren' : 'Kunstwerk toevoegen'}
                 </button>
               </div>
             </form>
