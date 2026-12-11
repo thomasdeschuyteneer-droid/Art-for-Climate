@@ -461,7 +461,7 @@ function getPublicSnapshot(includeAdminDetails = false) {
   }
   return {
     artworks: db.artworks.map((a) => ({ ...a, highestBidderNumber: null })),
-    bids: [],
+    bids: db.bids.map((b) => ({ ...b, bidderNumber: '' })),
     bidders: [],
     auctionState: db.auctionState,
   };
@@ -873,7 +873,7 @@ async function startServer(): Promise<void> {
     if (existingSameEmail) {
       res.status(409).json({
         error:
-          'Dit e-mailadres is reeds geregistreerd op een andere naam. Gebruik "Al ingeschreven? Aanmelden" met jouw geregistreerde naam en 4-cijferige code.',
+          'Dit e-mailadres is reeds geregistreerd op een andere naam. Gebruik "Reeds ingeschreven? Aanmelden" met jouw geregistreerde naam en 4-cijferige code.',
       });
       return;
     }
@@ -900,52 +900,8 @@ async function startServer(): Promise<void> {
     );
 
     if (existingByName) {
-      if (existingByName.pinHash && existingByName.pinSalt) {
-        const expectedHash = hashBidderPin(existingByName.pinSalt, pin);
-        if (!timingSafeCompareText(expectedHash, existingByName.pinHash)) {
-          res.status(409).json({
-            error: `De naam "${normalizedName}" is al geregistreerd met een andere 4-cijferige code. Meld je aan via "Al ingeschreven? Aanmelden" of voeg een tweede voornaam toe.`,
-          });
-          return;
-        }
-      } else {
-        if (
-          existingByName.email &&
-          email &&
-          existingByName.email.toLowerCase() !== email.toLowerCase()
-        ) {
-          res.status(409).json({
-            error: `De naam "${normalizedName}" is al geregistreerd met een ander e-mailadres. Gebruik jouw oorspronkelijke e-mailadres om een 4-cijferige code in te stellen.`,
-          });
-          return;
-        }
-        const salt = crypto.randomBytes(16).toString('hex');
-        existingByName.pinSalt = salt;
-        existingByName.pinHash = hashBidderPin(salt, pin);
-      }
-
-      if (!existingByName.sessionToken) {
-        existingByName.sessionToken = crypto.randomBytes(24).toString('hex');
-      }
-      if (!existingByName.name) existingByName.name = normalizedName;
-      if (companyName) existingByName.companyName = companyName.slice(0, 120);
-      if (normalizedVat) existingByName.vatNumber = normalizedVat;
-      if (email) existingByName.email = email.slice(0, 120);
-      if (phone) existingByName.phone = phone.slice(0, 40);
-      if (street) existingByName.street = street.slice(0, 140);
-      if (postalCode) existingByName.postalCode = postalCode.slice(0, 20);
-      if (city) existingByName.city = city.slice(0, 60);
-      if (country) existingByName.country = country.slice(0, 60);
-      persistDB();
-      broadcastState('bidder_updated');
-      res.json({
-        bidder: {
-          bidderNumber: existingByName.bidderNumber,
-          city: existingByName.city,
-          registeredAt: existingByName.registeredAt,
-          sessionToken: existingByName.sessionToken,
-        },
-        existing: true,
+      res.status(409).json({
+        error: `De naam "${normalizedName}" is reeds ingeschreven. Twee accounts met dezelfde voor- en achternaam zijn niet toegestaan. Ben jij reeds ingeschreven? Meld je aan via "Reeds ingeschreven? Aanmelden".`,
       });
       return;
     }

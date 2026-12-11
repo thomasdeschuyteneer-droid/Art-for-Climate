@@ -56,6 +56,7 @@ interface AuctionContextValue {
   currentBidderName: string | null;
   hasBidderSession: boolean;
   myBids: Bid[];
+  publicBids: Bid[];
   onSiteVerified: boolean;
   setOnSiteVerified: (verified: boolean) => void;
   loading: boolean;
@@ -522,25 +523,39 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
               registeredAt: b.registered_at || new Date().toISOString(),
             }));
           }
-        } else if (storedBidderNameRef.current) {
-          const activeName = storedBidderNameRef.current;
-          const activeToken = storedBidderTokenRef.current || '';
-          const localCached = loadCachedMyBids(activeName);
-          if (activeToken) {
-            const { data: myBidRows, error: myBidsErr } = await supabase.rpc('get_bidder_bids', {
-              p_bidder_number: activeName,
-              p_token: activeToken,
-            });
-            if (!myBidsErr && Array.isArray(myBidRows)) {
-              const serverBids = (myBidRows as BidRow[]).map(mapBidRow);
-              mappedBids = serverBids;
-              saveCachedMyBids(serverBids);
-            } else {
-              mappedBids = localCached;
+        } else {
+          let publicRows: Bid[] = [];
+          try {
+            const { data: pubData, error: pubErr } = await supabase.rpc('get_public_bids');
+            if (!pubErr && Array.isArray(pubData)) {
+              publicRows = (pubData as BidRow[]).map((r) => ({ ...mapBidRow(r), bidderNumber: '' }));
             }
-          } else {
-            mappedBids = localCached;
+          } catch {
+            // RPC optioneel zolang schema niet opnieuw is uitgevoerd
           }
+
+          let ownRows: Bid[] = [];
+          if (storedBidderNameRef.current) {
+            const activeName = storedBidderNameRef.current;
+            const activeToken = storedBidderTokenRef.current || '';
+            const localCached = loadCachedMyBids(activeName);
+            if (activeToken) {
+              const { data: myBidRows, error: myBidsErr } = await supabase.rpc('get_bidder_bids', {
+                p_bidder_number: activeName,
+                p_token: activeToken,
+              });
+              if (!myBidsErr && Array.isArray(myBidRows)) {
+                const serverBids = (myBidRows as BidRow[]).map(mapBidRow);
+                ownRows = serverBids;
+                saveCachedMyBids(serverBids);
+              } else {
+                ownRows = localCached;
+              }
+            } else {
+              ownRows = localCached;
+            }
+          }
+          mappedBids = mergeBidsList(ownRows, publicRows);
         }
 
         backendAvailableRef.current = true;
@@ -578,26 +593,31 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
       if (!Array.isArray(data.artworks) || data.artworks.length === 0) {
         throw new Error('STATIC_HOSTING');
       }
-      if (!authTokenRef.current && storedBidderNameRef.current && storedBidderTokenRef.current) {
-        try {
-          const myRes = await fetch('/api/bidders/my-bids', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              name: storedBidderNameRef.current,
-              sessionToken: storedBidderTokenRef.current,
-            }),
-          });
-          if (myRes.ok) {
-            const myData = (await myRes.json()) as { bids?: Bid[] };
-            if (Array.isArray(myData.bids)) {
-              data.bids = myData.bids;
-              saveCachedMyBids(myData.bids);
+      if (!authTokenRef.current && storedBidderNameRef.current) {
+        const localCached = loadCachedMyBids(storedBidderNameRef.current);
+        let ownBids = localCached;
+        if (storedBidderTokenRef.current) {
+          try {
+            const myRes = await fetch('/api/bidders/my-bids', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                name: storedBidderNameRef.current,
+                sessionToken: storedBidderTokenRef.current,
+              }),
+            });
+            if (myRes.ok) {
+              const myData = (await myRes.json()) as { bids?: Bid[] };
+              if (Array.isArray(myData.bids)) {
+                ownBids = myData.bids;
+                saveCachedMyBids(myData.bids);
+              }
             }
+          } catch {
+            // Gebruik lokale cache indien offline
           }
-        } catch {
-          // Gebruik lokale cache indien offline
         }
+        data.bids = mergeBidsList(ownBids, Array.isArray(data.bids) ? data.bids : []);
       }
       backendAvailableRef.current = true;
       setBackendAvailable(true);
@@ -740,8 +760,30 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
                   artworks: nextArtworks.sort((a, b) => a.lotNumber - b.lotNumber),
                 };
               });
-              if (!authTokenRef.current && storedBidderNameRef.current && storedBidderTokenRef.current) {
-                void refreshMyBidsFor(storedBidderNameRef.current, storedBidderTokenRef.current);
+              if (!authTokenRef.current) {
+                if (storedBidderNameRef.current && storedBidderTokenRef.current) {
+                  void refreshMyBidsFor(storedBidderNameRef.current, storedBidderTokenRef.current);
+                } else {
+                  void client
+                    .rpc('get_public_bids')
+                    .then(({ data: pubData, error: pubErr }) => {
+                      if (!pubErr && Array.isArray(pubData)) {
+                        const publicRows = (pubData as BidRow[]).map((r) => ({
+                          ...mapBidRow(r),
+                          bidderNumber: '',
+                        }));
+                        setSnapshot((prev) => ({
+                          ...prev,
+                          bids: mergeBidsList(
+                            storedBidderNameRef.current
+                              ? loadCachedMyBids(storedBidderNameRef.current)
+                              : [],
+                            publicRows
+                          ),
+                        }));
+                      }
+                    });
+                }
               }
             }
           }
@@ -803,7 +845,15 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
         try {
           const parsed = JSON.parse(event.data) as { snapshot?: AuctionSnapshot };
           if (parsed?.snapshot) {
-            setSnapshot(parsed.snapshot);
+            const incoming = parsed.snapshot;
+            if (!authTokenRef.current && storedBidderNameRef.current) {
+              const cachedOwn = loadCachedMyBids(storedBidderNameRef.current);
+              incoming.bids = mergeBidsList(
+                cachedOwn,
+                Array.isArray(incoming.bids) ? incoming.bids : []
+              );
+            }
+            setSnapshot(incoming);
             setLoading(false);
             setError(null);
             if (
@@ -1167,17 +1217,28 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
 
   const refreshMyBidsFor = useCallback(
     async (targetName: string | null, targetToken: string | null) => {
-      if (!targetName) {
-        if (!authTokenRef.current && isSupabaseConfigured) {
-          setSnapshot((prev) => ({ ...prev, bids: [] }));
-        }
-        return;
-      }
-      const localCached = loadCachedMyBids(targetName);
       if (isSupabaseConfigured && supabase) {
         if (authTokenRef.current) {
           return;
         }
+        let publicRows: Bid[] = [];
+        try {
+          const { data: pubData, error: pubErr } = await supabase.rpc('get_public_bids');
+          if (!pubErr && Array.isArray(pubData)) {
+            publicRows = (pubData as BidRow[]).map((r) => ({ ...mapBidRow(r), bidderNumber: '' }));
+          }
+        } catch {
+          // RPC optioneel
+        }
+
+        if (!targetName) {
+          if (publicRows.length > 0) {
+            setSnapshot((prev) => ({ ...prev, bids: publicRows }));
+          }
+          return;
+        }
+
+        const localCached = loadCachedMyBids(targetName);
         if (targetToken) {
           try {
             const { data: myBidRows, error: myBidsErr } = await supabase.rpc('get_bidder_bids', {
@@ -1187,7 +1248,10 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
             if (!myBidsErr && Array.isArray(myBidRows)) {
               const serverBids = (myBidRows as BidRow[]).map(mapBidRow);
               saveCachedMyBids(serverBids);
-              setSnapshot((prev) => ({ ...prev, bids: serverBids }));
+              setSnapshot((prev) => ({
+                ...prev,
+                bids: mergeBidsList(serverBids, publicRows.length > 0 ? publicRows : prev.bids),
+              }));
               return;
             }
           } catch {
@@ -1196,8 +1260,31 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
         }
         setSnapshot((prev) => ({
           ...prev,
-          bids: mergeBidsList(prev.bids, localCached),
+          bids: mergeBidsList(localCached, publicRows.length > 0 ? publicRows : prev.bids),
         }));
+        return;
+      }
+
+      if (backendAvailableRef.current && targetName && targetToken) {
+        try {
+          const myRes = await fetch('/api/bidders/my-bids', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: targetName, sessionToken: targetToken }),
+          });
+          if (myRes.ok) {
+            const myData = (await myRes.json()) as { bids?: Bid[] };
+            if (Array.isArray(myData.bids)) {
+              saveCachedMyBids(myData.bids);
+              setSnapshot((prev) => ({
+                ...prev,
+                bids: mergeBidsList(myData.bids!, prev.bids),
+              }));
+            }
+          }
+        } catch {
+          // Negeer netwerkfout
+        }
       }
     },
     []
@@ -1239,7 +1326,10 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           setStoredBidderName(null);
           setStoredBidderToken(null);
           if (!authTokenRef.current && isSupabaseConfigured) {
-            setSnapshot((prev) => ({ ...prev, bids: [] }));
+            setSnapshot((prev) => ({
+              ...prev,
+              bids: prev.bids.map((b) => ({ ...b, bidderNumber: '' })),
+            }));
           }
         }
       } catch {
@@ -1358,7 +1448,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
           : undefined;
         if (existingSameEmail) {
           throw new Error(
-            'Dit e-mailadres is reeds geregistreerd op een andere naam. Gebruik "Al ingeschreven? Aanmelden" met jouw geregistreerde naam en 4-cijferige code.'
+            'Dit e-mailadres is reeds geregistreerd op een andere naam. Gebruik "Reeds ingeschreven? Aanmelden" met jouw geregistreerde naam en 4-cijferige code.'
           );
         }
 
@@ -1367,43 +1457,9 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
             b.bidderNumber.toLowerCase() === lowerName || b.name.toLowerCase() === lowerName
         );
         if (existingByName) {
-          const existingAuth = pinMap[existingByName.bidderNumber.toLowerCase()];
-          if (existingAuth?.pinHash && existingAuth.pinSalt) {
-            const candidateHash = await hashLocalPin(existingAuth.pinSalt, cleanPin);
-            if (candidateHash !== existingAuth.pinHash) {
-              throw new Error(
-                `De naam "${normalizedName}" is al ingeschreven met een andere 4-cijferige code. Meld je aan via "Al ingeschreven? Aanmelden".`
-              );
-            }
-          } else {
-            if (
-              existingByName.email &&
-              cleanEmail &&
-              existingByName.email.toLowerCase() !== cleanEmail.toLowerCase()
-            ) {
-              throw new Error(
-                `De naam "${normalizedName}" is al ingeschreven met een ander e-mailadres. Gebruik jouw oorspronkelijke e-mailadres om een 4-cijferige code in te stellen.`
-              );
-            }
-            const pinSalt = generateLocalHex(16);
-            const pinHash = await hashLocalPin(pinSalt, cleanPin);
-            pinMap[existingByName.bidderNumber.toLowerCase()] = {
-              pinSalt,
-              pinHash,
-              sessionToken: generateLocalHex(24),
-            };
-            saveLocalPinMap(pinMap);
-          }
-
-          const token = pinMap[existingByName.bidderNumber.toLowerCase()]?.sessionToken || generateLocalHex(24);
-          const summary: BidderSummary = {
-            bidderNumber: existingByName.bidderNumber,
-            city: existingByName.city,
-            registeredAt: existingByName.registeredAt,
-            sessionToken: token,
-          };
-          setCurrentBidderName(summary.bidderNumber, token);
-          return summary;
+          throw new Error(
+            `De naam "${normalizedName}" is reeds ingeschreven. Twee accounts met dezelfde voor- en achternaam zijn niet toegestaan. Ben jij reeds ingeschreven? Meld je aan via "Reeds ingeschreven? Aanmelden".`
+          );
         }
 
         const pinSalt = generateLocalHex(16);
@@ -1911,7 +1967,25 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) {
         throw new Error(data.error || 'Bod werd geweigerd.');
       }
-      return data as { bid: Bid; artwork: Artwork };
+      const typed = data as { bid: Bid; artwork: Artwork };
+      if (
+        storedBidderNameRef.current &&
+        typed.bid?.bidderNumber?.toLowerCase() === storedBidderNameRef.current.toLowerCase()
+      ) {
+        saveCachedMyBids([typed.bid, ...loadCachedMyBids(storedBidderNameRef.current)]);
+      }
+      setSnapshot((prev) => ({
+        ...prev,
+        artworks: prev.artworks.map((a) =>
+          a.id === typed.artwork.id
+            ? authTokenRef.current
+              ? typed.artwork
+              : { ...typed.artwork, highestBidderNumber: null }
+            : a
+        ),
+        bids: [typed.bid, ...prev.bids.filter((b) => b.id !== typed.bid.id)].slice(0, 500),
+      }));
+      return typed;
     },
     [fetchBillingData, persistLocalFallback, snapshot, storedBidderName]
   );
@@ -2691,6 +2765,16 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
     return merged.filter((b) => (b.bidderNumber || '').toLowerCase() === lower);
   }, [currentBidderName, snapshot.bids]);
 
+  const publicBids = useMemo(() => {
+    const lower = currentBidderName ? currentBidderName.toLowerCase() : null;
+    const merged = mergeBidsList(myBids, snapshot.bids);
+    return merged.map((b) => {
+      if (isAdmin) return b;
+      if (lower && (b.bidderNumber || '').toLowerCase() === lower) return b;
+      return { ...b, bidderNumber: '' };
+    });
+  }, [currentBidderName, isAdmin, myBids, snapshot.bids]);
+
   const value: AuctionContextValue = {
     artworks: snapshot.artworks,
     bids: snapshot.bids,
@@ -2703,6 +2787,7 @@ export function AuctionProvider({ children }: { children: React.ReactNode }) {
     currentBidderName,
     hasBidderSession,
     myBids,
+    publicBids,
     onSiteVerified: onSiteVerifiedState,
     setOnSiteVerified,
     loading,

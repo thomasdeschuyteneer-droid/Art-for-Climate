@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import { useAuction } from '../context/AuctionContext';
 import { ArtworkGallery } from './ArtworkGallery';
+import { BidderStatusBanner } from './BidderStatusBanner';
 import type { AppRoute } from './HeaderNav';
 
 interface HomePageProps {
@@ -149,6 +150,13 @@ export function HomePage({ onNavigate, onOpenBidderModal }: HomePageProps) {
           </div>
         </div>
       </section>
+
+      {/* Gedeelde bieder-banner op Startpagina */}
+      {currentBidderName && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+          <BidderStatusBanner onOpenBidderModal={onOpenBidderModal} />
+        </div>
+      )}
 
       {/* Alle kunstwerken rechtstreeks op de startpagina */}
       <ArtworkGallery embedded onNavigate={onNavigate} />

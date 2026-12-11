@@ -429,7 +429,7 @@ BEGIN
   LIMIT 1;
 
   IF v_email_owner IS NOT NULL THEN
-    RAISE EXCEPTION 'Dit e-mailadres is reeds geregistreerd op een andere naam. Gebruik "Al ingeschreven? Aanmelden" met jouw geregistreerde naam en 4-cijferige code.';
+    RAISE EXCEPTION 'Dit e-mailadres is reeds geregistreerd op een andere naam. Gebruik "Reeds ingeschreven? Aanmelden" met jouw geregistreerde naam en 4-cijferige code.';
   END IF;
 
   IF v_clean_vat <> '' THEN
@@ -450,68 +450,34 @@ BEGIN
   LIMIT 1;
 
   IF FOUND THEN
-    IF COALESCE(v_existing.pin_hash, '') <> '' THEN
-      IF encode(sha256(convert_to(COALESCE(v_existing.pin_salt, '') || ':' || v_clean_pin, 'UTF8')), 'hex') <> v_existing.pin_hash THEN
-        RAISE EXCEPTION 'De naam "%" is al geregistreerd met een andere 4-cijferige code. Meld je aan via "Al ingeschreven? Aanmelden" of voeg een tweede voornaam toe.', v_final_name;
-      END IF;
-      v_salt := v_existing.pin_salt;
-      v_pin_hash := v_existing.pin_hash;
-      v_session_token := COALESCE(
-        NULLIF(v_existing.session_token, ''),
-        encode(sha256(convert_to(v_salt || ':' || clock_timestamp()::text || ':' || random()::text, 'UTF8')), 'hex')
-      );
-    ELSE
-      IF v_existing.email <> '' AND v_clean_email <> '' AND lower(v_existing.email) <> lower(v_clean_email) THEN
-        RAISE EXCEPTION 'De naam "%" is al geregistreerd met een ander e-mailadres. Gebruik jouw oorspronkelijke e-mailadres om een 4-cijferige code in te stellen.', v_final_name;
-      END IF;
-      v_salt := md5(random()::text || clock_timestamp()::text || v_final_name);
-      v_pin_hash := encode(sha256(convert_to(v_salt || ':' || v_clean_pin, 'UTF8')), 'hex');
-      v_session_token := encode(sha256(convert_to(v_salt || ':' || clock_timestamp()::text || ':' || random()::text, 'UTF8')), 'hex');
-    END IF;
-
-    UPDATE public.bidders
-    SET
-      name = CASE WHEN v_existing.name = '' THEN v_final_name ELSE v_existing.name END,
-      company_name = COALESCE(NULLIF(left(trim(COALESCE(p_company_name, '')), 120), ''), v_existing.company_name),
-      vat_number = COALESCE(NULLIF(v_clean_vat, ''), v_existing.vat_number),
-      email = COALESCE(NULLIF(v_clean_email, ''), v_existing.email),
-      phone = COALESCE(NULLIF(v_clean_phone, ''), v_existing.phone),
-      street = COALESCE(NULLIF(v_clean_street, ''), v_existing.street),
-      postal_code = COALESCE(NULLIF(v_clean_postal, ''), v_existing.postal_code),
-      city = COALESCE(NULLIF(v_clean_city, ''), v_existing.city),
-      country = COALESCE(NULLIF(v_clean_country, ''), v_existing.country),
-      pin_salt = v_salt,
-      pin_hash = v_pin_hash,
-      session_token = v_session_token
-    WHERE bidder_number = v_existing.bidder_number
-    RETURNING * INTO v_existing;
-  ELSE
-    v_salt := md5(random()::text || clock_timestamp()::text || v_final_name);
-    v_pin_hash := encode(sha256(convert_to(v_salt || ':' || v_clean_pin, 'UTF8')), 'hex');
-    v_session_token := encode(sha256(convert_to(v_salt || ':' || clock_timestamp()::text || ':' || random()::text, 'UTF8')), 'hex');
-
-    INSERT INTO public.bidders (
-      bidder_number, name, company_name, vat_number, email, phone,
-      street, postal_code, city, country, pin_salt, pin_hash, session_token, registered_at
-    )
-    VALUES (
-      v_final_name,
-      v_final_name,
-      left(trim(COALESCE(p_company_name, '')), 120),
-      v_clean_vat,
-      v_clean_email,
-      v_clean_phone,
-      v_clean_street,
-      v_clean_postal,
-      v_clean_city,
-      v_clean_country,
-      v_salt,
-      v_pin_hash,
-      v_session_token,
-      v_now
-    )
-    RETURNING * INTO v_existing;
+    RAISE EXCEPTION 'De naam "%" is reeds ingeschreven. Twee accounts met dezelfde voor- en achternaam zijn niet toegestaan. Ben jij reeds ingeschreven? Meld je aan via "Reeds ingeschreven? Aanmelden".', v_final_name;
   END IF;
+
+  v_salt := md5(random()::text || clock_timestamp()::text || v_final_name);
+  v_pin_hash := encode(sha256(convert_to(v_salt || ':' || v_clean_pin, 'UTF8')), 'hex');
+  v_session_token := encode(sha256(convert_to(v_salt || ':' || clock_timestamp()::text || ':' || random()::text, 'UTF8')), 'hex');
+
+  INSERT INTO public.bidders (
+    bidder_number, name, company_name, vat_number, email, phone,
+    street, postal_code, city, country, pin_salt, pin_hash, session_token, registered_at
+  )
+  VALUES (
+    v_final_name,
+    v_final_name,
+    left(trim(COALESCE(p_company_name, '')), 120),
+    v_clean_vat,
+    v_clean_email,
+    v_clean_phone,
+    v_clean_street,
+    v_clean_postal,
+    v_clean_city,
+    v_clean_country,
+    v_salt,
+    v_pin_hash,
+    v_session_token,
+    v_now
+  )
+  RETURNING * INTO v_existing;
 
   RETURN jsonb_build_object(
     'bidderNumber', v_existing.bidder_number,
@@ -634,6 +600,38 @@ BEGIN
   ORDER BY b.created_at DESC
   LIMIT 250;
 END;
+$$;
+
+-- 9c-ter. Veiling: alle recente biedingen geanonimiseerd ophalen (zonder namen, conform GDPR)
+DROP FUNCTION IF EXISTS public.get_public_bids();
+
+CREATE OR REPLACE FUNCTION public.get_public_bids()
+RETURNS TABLE (
+  id TEXT,
+  artwork_id TEXT,
+  lot_number INTEGER,
+  artwork_title TEXT,
+  bidder_number TEXT,
+  amount INTEGER,
+  source TEXT,
+  created_at TIMESTAMPTZ
+)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT
+    b.id,
+    b.artwork_id,
+    b.lot_number,
+    b.artwork_title,
+    ''::text AS bidder_number,
+    b.amount,
+    b.source,
+    b.created_at
+  FROM public.bids b
+  ORDER BY b.created_at DESC, b.amount DESC
+  LIMIT 500;
 $$;
 
 -- 9d. Veiling: atomisch bod plaatsen door bezoeker of Bieddesk (op naam)

@@ -169,11 +169,8 @@ export function BidderModal({
         setError(`De opgegeven 4-cijferige code voor "${normalized}" klopt niet. Probeer opnieuw.`);
       } else if (msg.startsWith('NO_PIN_SET:')) {
         const matchedName = msg.slice('NO_PIN_SET:'.length) || normalized;
-        setName(matchedName);
-        setPinCode(trimmedPin);
-        setMode('register');
-        setInfoNotice(
-          `De naam "${matchedName}" is al gekend (bv. via de Bieddesk), maar er was nog geen 4-cijferige code ingesteld. Vul je contactgegevens en je nieuwe 4-cijferige code in om je account te activeren.`
+        setError(
+          `De naam "${matchedName}" werd eerder aan de Bieddesk geregistreerd zonder 4-cijferige code. Vraag de veilingmeester om hulp of schrijf je als nieuwe bieder in met een onderscheidende naam (bv. met een tweede voornaam).`
         );
       } else if (msg.startsWith('NOT_FOUND:')) {
         setName(normalized);
@@ -270,7 +267,7 @@ export function BidderModal({
           </div>
         )}
 
-        {/* Tab-keuze: Nieuwe inschrijving vs. Al ingeschreven */}
+        {/* Tab-keuze: Nieuwe inschrijving vs. Reeds ingeschreven */}
         <div className="mt-5 grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
           <button
             type="button"
@@ -299,7 +296,7 @@ export function BidderModal({
                 : 'text-[#5D6C7B] hover:text-[#363E49]'
             }`}
           >
-            Al ingeschreven? Aanmelden
+            Reeds ingeschreven? Aanmelden
           </button>
         </div>
 
