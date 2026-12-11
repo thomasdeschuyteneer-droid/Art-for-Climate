@@ -128,22 +128,23 @@ export function ArtworkDetail({
   const isLotClosed = isAuctionClosed || artwork.status === 'sold' || artwork.status === 'passed';
   const isUserLeading = isUserHighestBidder(artwork, currentBidderName, myBids);
 
-  const quickOptions =
-    artwork.bidCount === 0 || artwork.currentBid === 0
-      ? [
-          { label: 'Startprijs', amount: artwork.startingBid },
-          { label: '+€10', amount: artwork.startingBid + 10 },
-          { label: '+€50', amount: artwork.startingBid + 50 },
-          { label: '+€100', amount: artwork.startingBid + 100 },
-          { label: '+€200', amount: artwork.startingBid + 200 },
-        ]
-      : [
-          { label: '+€10', amount: artwork.currentBid + 10 },
-          { label: '+€50', amount: artwork.currentBid + 50 },
-          { label: '+€100', amount: artwork.currentBid + 100 },
-          { label: '+€150', amount: artwork.currentBid + 150 },
-          { label: '+€200', amount: artwork.currentBid + 200 },
-        ];
+  const isOpeningBid = artwork.bidCount === 0 || artwork.currentBid === 0;
+  const quickOptions = isOpeningBid
+    ? [
+        { label: 'Startprijs', amount: artwork.startingBid },
+        { label: '+€10', amount: artwork.startingBid + 10 },
+        { label: '+€50', amount: artwork.startingBid + 50 },
+        { label: '+€100', amount: artwork.startingBid + 100 },
+        { label: '+€150', amount: artwork.startingBid + 150 },
+        { label: '+€200', amount: artwork.startingBid + 200 },
+      ]
+    : [
+        { label: '+€10', amount: artwork.currentBid + 10 },
+        { label: '+€50', amount: artwork.currentBid + 50 },
+        { label: '+€100', amount: artwork.currentBid + 100 },
+        { label: '+€150', amount: artwork.currentBid + 150 },
+        { label: '+€200', amount: artwork.currentBid + 200 },
+      ];
 
   const requestBidConfirmation = (amountValue: number) => {
     setBidFeedback(null);
@@ -422,7 +423,11 @@ export function ArtworkDetail({
                   <p className="text-[11px] font-bold uppercase tracking-wider text-[#5D6C7B] mb-2">
                     Snel een bod uitbrengen
                   </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  <div
+                    className={`grid grid-cols-2 gap-2 ${
+                      isOpeningBid ? 'sm:grid-cols-3' : 'sm:grid-cols-5'
+                    }`}
+                  >
                     {quickOptions.map((opt) => (
                       <button
                         key={opt.label}

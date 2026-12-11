@@ -1139,13 +1139,20 @@ export function AdminPanel() {
                         <p className="text-[11px] font-bold uppercase tracking-wider text-[#5D6C7B] mb-1.5">
                           Snelbedrag kiezen
                         </p>
-                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                        <div
+                          className={`grid grid-cols-2 gap-2 ${
+                            deskLot.bidCount === 0 || deskLot.currentBid === 0
+                              ? 'sm:grid-cols-3'
+                              : 'sm:grid-cols-5'
+                          }`}
+                        >
                           {(deskLot.bidCount === 0 || deskLot.currentBid === 0
                             ? [
                                 { label: 'Start', amount: deskLot.startingBid },
                                 { label: '+€10', amount: deskLot.startingBid + 10 },
                                 { label: '+€50', amount: deskLot.startingBid + 50 },
                                 { label: '+€100', amount: deskLot.startingBid + 100 },
+                                { label: '+€150', amount: deskLot.startingBid + 150 },
                                 { label: '+€200', amount: deskLot.startingBid + 200 },
                               ]
                             : [
