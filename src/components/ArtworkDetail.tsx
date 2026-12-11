@@ -137,10 +137,10 @@ export function ArtworkDetail({
           { label: '+€250', amount: artwork.startingBid + 250 },
         ]
       : [
+          { label: '+€1', amount: artwork.currentBid + 1 },
+          { label: '+€10', amount: artwork.currentBid + 10 },
           { label: '+€50', amount: artwork.currentBid + 50 },
           { label: '+€100', amount: artwork.currentBid + 100 },
-          { label: '+€250', amount: artwork.currentBid + 250 },
-          { label: '+€500', amount: artwork.currentBid + 500 },
         ];
 
   const requestBidConfirmation = (amountValue: number) => {
@@ -164,10 +164,10 @@ export function ArtworkDetail({
       return;
     }
 
-    if (!Number.isFinite(amountValue) || amountValue < suggestedMinimum) {
+    if (!Number.isFinite(amountValue) || !Number.isInteger(amountValue) || amountValue < suggestedMinimum) {
       setBidFeedback({
         type: 'error',
-        text: `Het minimumbod bedraagt ${formatEuro(suggestedMinimum)}.`,
+        text: `Het minimumbod bedraagt ${formatEuro(suggestedMinimum)} (in gehele euro's, minstens € 1 hoger).`,
       });
       return;
     }
@@ -457,7 +457,7 @@ export function ArtworkDetail({
                         id="custom-bid-input"
                         type="number"
                         min={suggestedMinimum}
-                        step={10}
+                        step={1}
                         required
                         value={bidAmount}
                         onChange={(e) => setBidAmount(e.target.value)}

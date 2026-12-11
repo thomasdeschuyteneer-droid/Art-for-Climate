@@ -181,7 +181,5 @@ export function getSuggestedMinimumBid(
   if (bidCount === 0 || currentBid === 0) {
     return startingBid;
   }
-  if (currentBid < 1000) return currentBid + 50;
-  if (currentBid < 2500) return currentBid + 100;
-  return currentBid + 200;
+  return currentBid + 1;
 }

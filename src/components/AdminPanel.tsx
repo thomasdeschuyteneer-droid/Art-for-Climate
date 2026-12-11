@@ -1148,10 +1148,10 @@ export function AdminPanel() {
                                 { label: '+€250', amount: deskLot.startingBid + 250 },
                               ]
                             : [
+                                { label: '+€1', amount: deskLot.currentBid + 1 },
+                                { label: '+€10', amount: deskLot.currentBid + 10 },
                                 { label: '+€50', amount: deskLot.currentBid + 50 },
                                 { label: '+€100', amount: deskLot.currentBid + 100 },
-                                { label: '+€250', amount: deskLot.currentBid + 250 },
-                                { label: '+€500', amount: deskLot.currentBid + 500 },
                               ]
                           ).map((btn) => (
                             <button
@@ -1184,7 +1184,7 @@ export function AdminPanel() {
                             id="desk-bid-amount"
                             type="number"
                             min={deskMinBid}
-                            step={10}
+                            step={1}
                             required
                             value={deskBidAmount}
                             onChange={(e) => setDeskBidAmount(e.target.value)}
